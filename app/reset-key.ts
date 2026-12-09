@@ -1,0 +1,4 @@
+type KeyConfig={salt:string;hash:string};
+async function digest(key:string,salt:string){const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(salt+':'+key));return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');}
+export async function makeResetKey(key:string):Promise<KeyConfig>{const salt=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');return {salt,hash:await digest(key,salt)};}
+export async function matchesResetKey(key:string,config:KeyConfig){if(typeof key!=='string'||key.length>128||!config?.salt||!config?.hash)return false;const candidate=await digest(key,config.salt);let mismatch=candidate.length^config.hash.length;for(let i=0;i<candidate.length;i++)mismatch|=candidate.charCodeAt(i)^(config.hash.charCodeAt(i)||0);return mismatch===0;}
