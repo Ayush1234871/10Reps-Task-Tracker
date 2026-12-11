@@ -1,3 +1,4 @@
+import {closeExpiredSessions} from './session-maintenance';
 import {isFinished} from './task-status';
 import {env} from 'cloudflare:workers';
 import {ensureAccounts} from './account-auth';
@@ -33,7 +34,7 @@ export function assignmentStatement(taskId:string,version:number,data:any,old:an
 }
 async function recordCheck(result:any){await env.DB!.prepare("INSERT INTO records(id,kind,data,version,updated) VALUES('config:reminder-health','config',?,1,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,version=records.version+1,updated=excluded.updated").bind(JSON.stringify({...result,checkedAt:new Date().toISOString()}),new Date().toISOString()).run();return result;}
 export async function processReminders(){
- await ensureAccounts();const now=Date.now(),settings=await notificationSettings();
+ await ensureAccounts();await closeExpiredSessions();const now=Date.now(),settings=await notificationSettings();
  if(!settings.enabled||!mailConfigured())return recordCheck({sent:0,configured:mailConfigured(),enabled:settings.enabled});
  const rows=(await env.DB!.prepare("SELECT * FROM records WHERE kind IN ('task','member')").all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));
  const tasks=rows.filter((r:any)=>r.kind==='task'&&!r.data.deletedTaskId&&!r.data.resetId),members=rows.filter((r:any)=>r.kind==='member');

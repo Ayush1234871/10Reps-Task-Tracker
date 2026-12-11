@@ -14,7 +14,7 @@ const source=readFileSync('app/api/workspace/route.ts','utf8');
 const identityModule={exports:{}};vm.runInNewContext(ts.transpileModule(readFileSync('app/team-identity.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,identityModule);
 const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 let elapsed=0;const serverStart=Date.parse('2026-12-11T00:30:00Z');class ServerDate extends Date{constructor(value){super(arguments.length?value:serverStart+elapsed);}static now(){return serverStart+elapsed;}}
-const context={exports:{},require(id){if(id==='next/headers')return {headers:async()=>sessionHeaders};if(id==='cloudflare:workers')return {env:{DB:db,TRUST_SITES_IDENTITY:'true'}};if(id.endsWith('team-identity'))return identityModule.exports;if(id.endsWith('access'))return loadModule('app/access.ts');if(id.endsWith('account-auth'))return loadModule('app/account-auth.ts');if(id.endsWith('task-status'))return loadModule('app/task-status.ts');if(id.endsWith('mail'))return loadModule('app/mail.ts');if(id.includes('chatgpt-auth'))return {getChatGPTUser:async()=>user};throw Error(id);},Response,Request,Headers,URL,TextEncoder,AbortSignal,fetch,console,crypto,Intl,Date:ServerDate};
+const context={exports:{},require(id){if(id==='next/headers')return {headers:async()=>sessionHeaders};if(id==='cloudflare:workers')return {env:{DB:db,TRUST_SITES_IDENTITY:'true'}};if(id.endsWith('team-identity'))return identityModule.exports;if(id.endsWith('access'))return loadModule('app/access.ts');if(id.endsWith('account-auth'))return loadModule('app/account-auth.ts');if(id.endsWith('session-maintenance'))return loadModule('app/session-maintenance.ts');if(id.endsWith('task-status'))return loadModule('app/task-status.ts');if(id.endsWith('mail'))return loadModule('app/mail.ts');if(id.includes('chatgpt-auth'))return {getChatGPTUser:async()=>user};throw Error(id);},Response,Request,Headers,URL,TextEncoder,AbortSignal,fetch,console,crypto,Intl,Date:ServerDate};
 const moduleCache=new Map();
 function loadModule(file){file=resolve(file);if(moduleCache.has(file))return moduleCache.get(file).exports;const mod={exports:{}};moduleCache.set(file,mod);const scoped={...context,exports:mod.exports,require(id){if(id==='next/headers'||id==='cloudflare:workers'||id.includes('chatgpt-auth')||id.endsWith('team-identity'))return context.require(id);const target=resolve(dirname(file),id);if(target.endsWith('.json'))return {default:JSON.parse(readFileSync(target,'utf8'))};return loadModule(target+'.ts');}};vm.runInNewContext(ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,scoped);return mod.exports;}
 vm.runInNewContext(code,context);const {GET,POST}=context.exports;
@@ -157,6 +157,32 @@ assert.equal(data.records.filter(r=>r.kind==='task'&&r.data.number==='27').lengt
 const countAfter=data.records.length;assert.equal((await sync.syncTaskSheet()).alreadyImported,true);assert.equal((await (await GET()).json()).records.length,countAfter,'retries cannot duplicate task history or links');
 assert.equal(await (await filesContext.exports.GET(new Request('http://test/api/files?id='+file.id))).text(),'Review notes');
 console.log('PASS: complete/close/reopen lifecycle, stale close protection, retained files and completion dates, no closed-task reminders, active/closed filters, source sync dry-run/idempotence, duplicate numbers, and preserved workspace edits.');
+// Midnight closure must work through both live polling and the unattended worker.
+user={userId:'ayush-test',email:'ayush@example.com'};
+assert.equal((await post({action:'clock',period:'Evening'})).ok,true);
+let timing=(await (await GET()).json()),forgotten=timing.records.find(r=>r.kind==='session'&&r.data.member==='ayush'&&!r.data.end);
+elapsed=Date.parse('2026-12-11T18:29:59.999Z')-serverStart;
+assert.equal((await (await GET(new Request('http://test/api/workspace?revision='+encodeURIComponent(timing.revision)))).json()).unchanged,true,'session stays active until midnight');
+user={userId:'faisal-alternate',email:'faisal.alternate@example.com'};
+assert.equal((await post({action:'clock',period:'Evening'})).ok,true);
+timing=await (await GET()).json();const almostMidnight=timing.records.find(r=>r.kind==='session'&&r.data.member==='faisal'&&!r.data.end);
+elapsed=Date.parse('2026-12-11T18:30:00.000Z')-serverStart;
+const rollover=await (await GET(new Request('http://test/api/workspace?revision='+encodeURIComponent(timing.revision)))).json();
+assert.equal(rollover.unchanged,undefined,'auto clock-out must invalidate every teammate’s cached revision');
+for(const id of [forgotten.id,almostMidnight.id]){const record=rollover.records.find(r=>r.id===id);assert.equal(record.data.end,'2026-12-11T18:30:00.000Z');assert.equal(record.data.autoClockOut,true);assert.equal(record.data.endReason,'midnight');assert.equal(record.version,2);}
+const workTime=loadModule('app/work-time.ts');assert.equal(workTime.dailyMilliseconds(rollover.records.filter(r=>r.kind==='session'),'2026-12-12',ServerDate.now()),0);
+const midnightCleanup=loadModule('app/session-maintenance.ts');assert.deepEqual(await Promise.all([midnightCleanup.closeExpiredSessions(),midnightCleanup.closeExpiredSessions()]),[0,0],'repeated/concurrent cleanup must not alter finalized sessions');
+elapsed+=6*3600000;user={userId:'ayush-test',email:'ayush@example.com'};
+assert.equal((await post({action:'clock',period:'Morning'})).ok,true,'yesterday’s forgotten timer cannot block a new clock-in');
+let current=(await (await GET()).json()).records.find(r=>r.kind==='session'&&r.data.member==='ayush'&&!r.data.end);assert.notEqual(current.id,forgotten.id);
+elapsed+=3000;assert.equal((await post({action:'clock',stop:true})).ok,true);
+current=(await (await GET()).json()).records.find(r=>r.id===current.id);assert.equal(current.data.autoClockOut,undefined);assert.equal(workTime.formatDuration(workTime.dailyMilliseconds([current],'2026-12-12',ServerDate.now())),'00:00:03');
+const offline={member:'faisal',period:'Evening',start:'2026-12-09T17:30:00.000Z',end:null,date:'2026-12-09'};
+sql.prepare("INSERT INTO records(id,kind,data,version,updated) VALUES('offline-session','session',?,1,?)").run(JSON.stringify(offline),offline.start);
+await loadModule('app/mail.ts').processReminders();
+const background=sql.prepare("SELECT * FROM records WHERE id='offline-session'").get();assert.equal(JSON.parse(background.data).end,'2026-12-09T18:30:00.000Z','an unattended cleanup must use the FIRST midnight after clock-in');assert.equal(background.version,2);
+assert.equal(sql.prepare('SELECT data FROM records WHERE id=?').get(current.id).data,JSON.stringify(current.data),'manual clock-outs stay unchanged');
+console.log('PASS: midnight bulk clock-out, cache revision refresh, cross-device records, idempotent cleanup, fresh next-day clock-in, preserved manual clock-outs, and offline scheduler cleanup even when mail is unconfigured.');
 console.log('PASS: admin and Ayush manual reminders, settings, delivery logs, member denial, no other admin escalation, unchanged-response capability, and hourly reminder deduplication.');
 console.log('PASS: email-only invitations, normalized email, automatic profile/name, duplicate protection, normal member permissions, work-hours sessions, and unchanged tasks.');
 console.log('PASS: team reset key, salted key storage, reset operator permissions, report-only reset preserving all other records, shared activity cutoff, task deletion/undo, stale-delete protection, and attached-file recovery.');
