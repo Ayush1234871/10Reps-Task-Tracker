@@ -1,15 +1,16 @@
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
-import {createHmac,createHash} from 'node:crypto';
+import {createHmac,createHash,randomUUID} from 'node:crypto';
 import ts from 'typescript';
 const secret='a-test-gateway-key-with-at-least-32-characters';
 const properties=new Map([['GATEWAY_SECRET',secret]]),deliveries=[];
 let quota=100,locked=false,fail=false;
 const propertiesApi={getProperty:k=>properties.get(k)||null,setProperty:(k,v)=>properties.set(k,v),getProperties:()=>Object.fromEntries(properties),deleteProperty:k=>properties.delete(k)};
-const context={console,Date,ContentService:{MimeType:{JSON:'json'},createTextOutput:s=>({setMimeType(){return JSON.parse(s);}})},PropertiesService:{getScriptProperties:()=>propertiesApi},LockService:{getScriptLock:()=>({tryLock:()=>!locked,releaseLock(){}})},MailApp:{getRemainingDailyQuota:()=>quota,sendEmail:message=>{if(fail)throw Error('unconfirmed send');deliveries.push(message);quota--; }},Utilities:{Charset:{UTF_8:'utf8'},DigestAlgorithm:{SHA_256:'sha256'},computeHmacSha256Signature:(value,key)=>Array.from(createHmac('sha256',key).update(value).digest()),computeDigest:(_,value)=>Array.from(createHash('sha256').update(value).digest())}};
+const context={console,Date,ContentService:{MimeType:{JSON:'json'},createTextOutput:s=>({setMimeType(){return JSON.parse(s);}})},PropertiesService:{getScriptProperties:()=>propertiesApi},LockService:{getScriptLock:()=>({tryLock:()=>!locked,releaseLock(){}})},MailApp:{getRemainingDailyQuota:()=>quota,sendEmail:message=>{if(fail)throw Error('unconfirmed send');deliveries.push(message);quota--; }},Utilities:{getUuid:randomUUID,Charset:{UTF_8:'utf8'},DigestAlgorithm:{SHA_256:'sha256'},computeHmacSha256Signature:(value,key)=>Array.from(createHmac('sha256',key).update(value).digest()),computeDigest:(_,value)=>Array.from(createHash('sha256').update(value).digest())}};
 vm.createContext(context);vm.runInContext(readFileSync('integrations/google-apps-script/Code.gs','utf8'),context);
 function request(message,changes={}){const timestamp=Date.now(),payload=JSON.stringify(message),signature=createHmac('sha256',secret).update(`${timestamp}.${payload}`).digest('hex');return {postData:{contents:JSON.stringify({timestamp,payload,signature,...changes})}};}
+context.initializeGateway();assert.equal(properties.get('GATEWAY_SECRET'),secret,'first-run setup must preserve an existing key');properties.delete('GATEWAY_SECRET');context.initializeGateway();assert.match(properties.get('GATEWAY_SECRET'),/^[a-f0-9]{64}$/);properties.set('GATEWAY_SECRET',secret);
 const message={id:'task-1',to:'teammate@example.com',subject:'Assigned: review ✓',text:'Please review the task.'};
 assert.equal(context.doPost(request(message,{signature:'wrong'})).code,'UNAUTHORIZED');assert.equal(deliveries.length,0);
 assert.equal(context.doPost(request(message,{timestamp:Date.now()-360000})).code,'UNAUTHORIZED');

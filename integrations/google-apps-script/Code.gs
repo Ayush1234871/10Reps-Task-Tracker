@@ -55,3 +55,11 @@ function authorizeMail() {
   // Run once as the sender to authorize sending without reading the inbox.
   console.log('Remaining daily recipient quota: '+MailApp.getRemainingDailyQuota());
 }
+
+function initializeGateway() {
+  var properties = PropertiesService.getScriptProperties();
+  if (!properties.getProperty('GATEWAY_SECRET')) {
+    properties.setProperty('GATEWAY_SECRET', Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, ''));
+  }
+  console.log('Gateway key is stored privately in Script Properties. No existing key was changed.');
+}
