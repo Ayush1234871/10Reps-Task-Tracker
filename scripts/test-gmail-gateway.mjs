@@ -1,0 +1,32 @@
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+import {createHmac,createHash} from 'node:crypto';
+import ts from 'typescript';
+const secret='a-test-gateway-key-with-at-least-32-characters';
+const properties=new Map([['GATEWAY_SECRET',secret]]),deliveries=[];
+let quota=100,locked=false,fail=false;
+const propertiesApi={getProperty:k=>properties.get(k)||null,setProperty:(k,v)=>properties.set(k,v),getProperties:()=>Object.fromEntries(properties),deleteProperty:k=>properties.delete(k)};
+const context={console,Date,ContentService:{MimeType:{JSON:'json'},createTextOutput:s=>({setMimeType(){return JSON.parse(s);}})},PropertiesService:{getScriptProperties:()=>propertiesApi},LockService:{getScriptLock:()=>({tryLock:()=>!locked,releaseLock(){}})},MailApp:{getRemainingDailyQuota:()=>quota,sendEmail:message=>{if(fail)throw Error('unconfirmed send');deliveries.push(message);quota--; }},Utilities:{Charset:{UTF_8:'utf8'},DigestAlgorithm:{SHA_256:'sha256'},computeHmacSha256Signature:(value,key)=>Array.from(createHmac('sha256',key).update(value).digest()),computeDigest:(_,value)=>Array.from(createHash('sha256').update(value).digest())}};
+vm.createContext(context);vm.runInContext(readFileSync('integrations/google-apps-script/Code.gs','utf8'),context);
+function request(message,changes={}){const timestamp=Date.now(),payload=JSON.stringify(message),signature=createHmac('sha256',secret).update(`${timestamp}.${payload}`).digest('hex');return {postData:{contents:JSON.stringify({timestamp,payload,signature,...changes})}};}
+const message={id:'task-1',to:'teammate@example.com',subject:'Assigned: review ✓',text:'Please review the task.'};
+assert.equal(context.doPost(request(message,{signature:'wrong'})).code,'UNAUTHORIZED');assert.equal(deliveries.length,0);
+assert.equal(context.doPost(request(message,{timestamp:Date.now()-360000})).code,'UNAUTHORIZED');
+assert.equal(context.doPost(request({action:'status'})).remaining,100);
+assert.equal(context.doPost(request(message)).ok,true);assert.equal(context.doPost(request(message)).replayed,true);assert.equal(deliveries.length,1);
+assert.equal(context.doPost(request({...message,text:'changed'})).code,'ID_CONFLICT');
+assert.equal(context.doPost(request({...message,id:'bad',to:'a@example.com,b@example.com'})).code,'INVALID_MESSAGE');
+quota=0;assert.equal(context.doPost(request({...message,id:'quota'})).code,'DAILY_QUOTA');quota=100;assert.equal(context.doPost(request({...message,id:'quota'})).ok,true);
+locked=true;assert.equal(context.doPost(request({...message,id:'busy'})).code,'BUSY');locked=false;
+fail=true;assert.equal(context.doPost(request({...message,id:'uncertain'})).code,'DELIVERY_UNCERTAIN');fail=false;assert.equal(context.doPost(request({...message,id:'uncertain'})).code,'DELIVERY_UNCERTAIN');assert.equal(deliveries.length,2);
+// Validate the actual Worker adapter against the actual gateway implementation.
+const env={MAIL_PROVIDER:'gmail',APP_URL:'https://workspace.example.com',GMAIL_GATEWAY_URL:'https://script.google.com/macros/s/test-deployment/exec',GMAIL_GATEWAY_SECRET:secret};
+const adapter={exports:{},require(id){if(id==='cloudflare:workers')return {env};if(id.endsWith('account-auth'))return {ensureAccounts:async()=>{}};throw Error(id);},crypto,TextEncoder,URL,Date,AbortSignal,console,fetch:async(url,init)=>{assert.equal(url,env.GMAIL_GATEWAY_URL);assert.equal(init.headers.Authorization,undefined);const result=context.doPost({postData:{contents:init.body}});return Response.json(result);}};
+vm.runInNewContext(ts.transpileModule(readFileSync('app/mail.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,adapter);
+assert.equal(adapter.exports.mailConfigured(),true);
+assert.equal(await adapter.exports.sendEmail('adapter-test',message.to,message.subject,message.text),'adapter-test');assert.equal(deliveries.length,3);
+await adapter.exports.sendEmail('adapter-test',message.to,message.subject,message.text);assert.equal(deliveries.length,3);
+quota=0;await assert.rejects(adapter.exports.sendEmail('adapter-quota',message.to,message.subject,message.text),e=>e.code==='DAILY_QUOTA');
+env.GMAIL_GATEWAY_URL='https://untrusted.example.com/exec';assert.equal(adapter.exports.mailConfigured(),false);
+console.log('PASS: Worker/Gmail gateway signing interoperability, unauthorized/stale request rejection, Unicode, replay deduplication, conflicting payload rejection, recipient validation, quota handling, concurrent lock, ambiguous-send protection, and endpoint validation. No real emails sent.');

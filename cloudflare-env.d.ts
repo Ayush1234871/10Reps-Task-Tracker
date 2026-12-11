@@ -4,6 +4,9 @@ declare namespace Cloudflare {
     TRUST_SITES_IDENTITY?: string;
     BUCKET?: R2Bucket;
     INITIAL_IMPORT_KEY?: string;
+    MAIL_PROVIDER?: string;
+    GMAIL_GATEWAY_URL?: string;
+    GMAIL_GATEWAY_SECRET?: string;
     RESEND_API_KEY?: string;
     MAIL_FROM?: string;
     APP_URL?: string;

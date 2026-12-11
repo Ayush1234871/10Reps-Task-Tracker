@@ -14,7 +14,7 @@
     "db:generate": "drizzle-kit generate",
     "db:setup": "node scripts/setup-local-db.mjs",
     "predev": "npm run db:setup",
-    "test": "node scripts/test-workspace.mjs && node scripts/test-reports-calendar.mjs && node scripts/test-work-time.mjs && node scripts/test-accounts-mail.mjs",
+    "test": "node scripts/test-workspace.mjs && node scripts/test-reports-calendar.mjs && node scripts/test-work-time.mjs && node scripts/test-accounts-mail.mjs && node scripts/test-gmail-gateway.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

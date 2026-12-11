@@ -1,5 +1,7 @@
 # Accounts and automatic task emails
 
+The current deployment uses the **free Gmail sender**. Follow [Gmail setup](GMAIL-SETUP.md). The Resend instructions below remain an optional alternative for teams that own a sending domain.
+
 ## Account creation
 
 Anyone with the workspace link can register a normal member account using their own email. The form saves name, job role, morning start/end times (IST), daily work target, and flexible evening hours. No invitation is required. Email verification activates the profile; it then appears in the shared workspace, work-hours cards, and person filters. This intentionally makes a verified new member part of the same shared team.
@@ -27,11 +29,11 @@ Selecting Admin does not grant permission. Existing authorized admin email addre
    | `ADMIN_REGISTRATION_KEY` | Optional secret for authorizing additional admins |
 
 4. Apply runtime settings through the hosting provider and redeploy when required. Never commit API keys or local `.dev.vars` files.
-5. Register a test account using an email you control. Verify the received message, log in, test password reset, and assign a test task. Check **Team > Email reminders** for provider acceptance or errors. Real email delivery cannot be verified until Resend is configured. A `sent` job means the provider accepted the request; it is not an inbox-delivery guarantee.
+5. Register a test account using an email you control. Verify the received message, log in, test password reset, and assign a test task. Check **Team > Email reminders** for provider acceptance or errors. Real email delivery cannot be verified until the selected sender is authorized and configured. A `sent` job means the provider accepted the request; it is not an inbox-delivery guarantee.
 
 Official references: [Resend sending API](https://resend.com/docs/api-reference/emails/send-email), [verified domains](https://resend.com/docs/dashboard/domains/introduction), and [idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys).
 
-Without Resend configured, new registrations remain pending verification and task emails stay queued. The UI reports this; it never reports a real email as sent. After setup, users can request **Resend verification**. Verification/password-reset messages are sent directly rather than put in the task queue.
+Without an email sender configured, new registrations remain pending verification and task emails stay queued. The UI reports this; it never reports a real email as sent. After setup, users can request **Resend verification**. Verification/password-reset messages are sent directly rather than put in the task queue.
 
 ## Scheduler (runs while all tabs are closed)
 

@@ -32,7 +32,7 @@ npm run dev -- --port 5174
 - Daily reports and exports, with the existing protected report/activity reset.
 - Open email/password member signup, protected admin signup, profile setup, and password reset.
 - Automatic assignment emails, configurable deadline reminders, admin delivery logs, and a background scheduler.
-- See [Accounts and email setup](docs/EMAIL-AND-ACCOUNTS.md) to connect Resend and enable production email delivery.
+- See [Accounts and email setup](docs/EMAIL-AND-ACCOUNTS.md) for account details, or [Free Gmail setup](docs/GMAIL-SETUP.md) to enable email delivery without buying a domain.
 - Sample task-sheet import source and automated integration tests.
 
 New local installs start empty; verified signup creates your profile automatically. The checked-in task-sheet snapshot contains optional sample data, not a copy of the current live database. To load it locally after signing in, run this in the browser developer console on the local app:
@@ -93,7 +93,7 @@ wrangler.local.json   Local database setup configuration
 - **Unsupported Node / node:sqlite unavailable:** install Node 24 LTS and rerun `npm ci`.
 - **Port in use:** stop the other process or choose another port as shown above.
 - **Missing database table:** stop the server, run `npm run db:setup`, then restart `npm run dev`.
-- **Verification email missing:** production requires Resend. Local development provides a confirmation link; use `npm run dev` to test signup without an email provider.
+- **Verification email missing:** production requires an authorized email sender; see the free Gmail setup guide. Local development provides a confirmation link; use `npm run dev` to test signup without an email provider.
 - **Login denied:** verify your email and choose the account type used when registering. Use Forgot password if needed.
 - **Another device cannot open the app:** development binds to loopback by default. Use an HTTPS hosted deployment for a shared workspace.
 

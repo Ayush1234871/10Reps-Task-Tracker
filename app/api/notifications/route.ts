@@ -23,7 +23,7 @@ export async function POST(req:Request){
   const m=await env.DB!.prepare("SELECT data FROM records WHERE id=? AND kind='member'").bind(d.member).first<any>();if(!m)return reply({error:'Assignee unavailable.'},400);
   const member=JSON.parse(m.data);const id=`manual:${t.id}:${d.member}:${Math.floor(Date.now()/3600000)}`;
   await env.DB!.prepare('INSERT OR IGNORE INTO email_jobs(id,payload) VALUES(?,?)').bind(id,JSON.stringify({type:'manual',task:t.id,member:d.member,to:member.email,title:d.title})).run();
-  const result=await processReminders();return reply({ok:true,...result,message:!result.configured?'Reminder queued. Connect Resend before email can be sent.':!result.enabled?'Reminder queued. Enable email notifications to send it.':'Reminder processed. Check the email delivery log for its status.'});
+  const result=await processReminders();return reply({ok:true,...result,message:!result.configured?'Reminder queued. Connect the Gmail sender before email can be sent.':!result.enabled?'Reminder queued. Enable email notifications to send it.':'Reminder processed. Check the email delivery log for its status.'});
  }
  if(b.action==='process')return reply({ok:true,...await processReminders()});
  return reply({error:'Unsupported action.'},400);
