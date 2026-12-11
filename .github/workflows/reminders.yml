@@ -1,0 +1,22 @@
+name: Background task reminders
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  process:
+    runs-on: ubuntu-latest
+    env:
+      REMINDER_URL: ${{ secrets.REMINDER_URL }}
+      REMINDER_CRON_KEY: ${{ secrets.REMINDER_CRON_KEY }}
+    steps:
+      - name: Process reminders when hosting is configured
+        if: env.REMINDER_URL != '' && env.REMINDER_CRON_KEY != ''
+        run: |
+          curl --fail-with-body --max-time 60 --retry 2 --request POST \
+            --header "Authorization: Bearer $REMINDER_CRON_KEY" "$REMINDER_URL"
+      - name: Report missing configuration
+        if: env.REMINDER_URL == '' || env.REMINDER_CRON_KEY == ''
+        run: echo 'Scheduler is inactive. Configure REMINDER_URL and REMINDER_CRON_KEY repository secrets.'

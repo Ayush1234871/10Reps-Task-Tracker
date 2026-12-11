@@ -1,7 +1,14 @@
 declare namespace Cloudflare {
   interface Env {
     DB?: D1Database;
+    TRUST_SITES_IDENTITY?: string;
     BUCKET?: R2Bucket;
     INITIAL_IMPORT_KEY?: string;
+    RESEND_API_KEY?: string;
+    MAIL_FROM?: string;
+    APP_URL?: string;
+    ADMIN_REGISTRATION_KEY?: string;
+    AUTH_LOCAL_PREVIEW?: string;
+    REMINDER_CRON_KEY?: string;
   }
 }

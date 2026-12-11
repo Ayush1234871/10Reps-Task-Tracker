@@ -54,13 +54,14 @@ export default defineConfig(async ({ command }) => {
     },
     plugins: [
       vinext(),
-      sites({ mockAuth: !managedLinux }),
+      sites({ mockAuth: false }),
       connectorPreview(),
       cloudflare({
         viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] },
         inspectorPort: false,
         config: {
           ...localBindingConfig,
+          ...(command==='serve'?{vars:{AUTH_LOCAL_PREVIEW:'true',ADMIN_REGISTRATION_KEY:'local-admin-setup'}}:{}),
           ...(command === "serve"
             ? {
                 services: [

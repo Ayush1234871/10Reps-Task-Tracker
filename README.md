@@ -15,7 +15,7 @@ npm run dev
 
 Alternatively, download and extract the GitHub ZIP, open a terminal in the extracted folder containing `package.json`, then run `npm ci` and `npm run dev`.
 
-Open **http://localhost:5173** (or the address printed in the terminal), then click **Sign in with ChatGPT**. In local development this simulates Ritvik's admin account on your computer; it does not open a real ChatGPT or Google login or require his credentials. The initial team profiles are created on first sign-in. Local sign-in is restricted to loopback connections and excluded from production builds.
+Open **http://localhost:5173**, choose **Create an account**, and enter your own email, password, name, role, and work hours. Click the local development confirmation link to verify the account, then log in. Local verification does not send email. To test admin registration, choose Admin and use the development-only key `local-admin-setup`.
 
 `npm run dev` initializes the local database automatically. First startup may take a minute. Press Ctrl+C to stop; use the same command to reopen. For another port:
 
@@ -30,10 +30,12 @@ npm run dev -- --port 5174
 - Persistent clock-in/clock-out sessions and daily totals in IST.
 - Team work-hours cards, calendar filters, leave, and week offs.
 - Daily reports and exports, with the existing protected report/activity reset.
-- Email-only **Team > Add people > Grant access**, restricted to Ritvik under the existing permissions.
+- Open email/password member signup, protected admin signup, profile setup, and password reset.
+- Automatic assignment emails, configurable deadline reminders, admin delivery logs, and a background scheduler.
+- See [Accounts and email setup](docs/EMAIL-AND-ACCOUNTS.md) to connect Resend and enable production email delivery.
 - Sample task-sheet import source and automated integration tests.
 
-New local installs start with team profiles and an empty task board. The checked-in task-sheet snapshot contains optional sample data, not a copy of the current live database. To load it locally after signing in, run this in the browser developer console on the local app:
+New local installs start empty; verified signup creates your profile automatically. The checked-in task-sheet snapshot contains optional sample data, not a copy of the current live database. To load it locally after signing in, run this in the browser developer console on the local app:
 
 ```js
 await fetch('/api/import', { method: 'POST' }).then(r => r.json())
@@ -58,7 +60,7 @@ To preserve a local development workspace, stop the server and copy `.wrangler/s
 | `npm test` | Run integration, reports/calendar, and work-time tests |
 | `npm run typecheck` | Check TypeScript |
 | `npm run build` | Produce a Cloudflare Worker build in `dist/` |
-| `npm start` | Preview the built Worker locally; does **not** simulate sign-in |
+| `npm start` | Preview the built Worker locally with email/password login |
 
 Tests use an in-memory database and do not change the live workspace. Build output and installed dependencies are generated locally and excluded from Git.
 
@@ -68,9 +70,9 @@ Local development runs on one computer. Adding an email locally creates a local 
 
 The original production target is ChatGPT Sites, which provides verified identity headers and provisions D1/R2 bindings. This export omits the original site's project ID. For a new Sites deployment, register a new Site and set its returned ID in `.openai/hosting.json`, keeping `d1: "DB"` and `r2: "BUCKET"`. Apply the schema under `drizzle/`, build, and publish through Sites. Development and build commands do not publish anything.
 
-For other Cloudflare hosting, configure D1/R2 bindings and implement a trusted authentication layer in place of Sites sign-in. Deploying these sources alone does not provide real Google/ChatGPT authentication. Never trust identity headers supplied directly by public clients.
+For standalone Cloudflare hosting, configure your D1/R2 resources, HTTPS, email settings, and background scheduler as described in the account setup guide. Email/password authentication is included. The original Sites identity adapter is retained for migrating existing users, but is disabled unless TRUST_SITES_IDENTITY=true. Leave it disabled on standalone hosting; never trust client-supplied identity headers.
 
-For a different team, update initial accounts in `app/access.ts`, initial profiles in `app/api/workspace/route.ts`, and the matching admin/reset permission rules. The development identity is in `scripts/vite/sites-vite-plugin.ts`. Ritvik is the current production admin; Ayush and the workspace owner retain their existing report-reset permissions.
+For a different team, update authorized admin/reset accounts in `app/access.ts` and any optional sample profiles. New members register themselves; they do not need entries in source code. Ritvik is the current production admin; Ayush and the workspace owner retain their existing report-reset permissions.
 
 ## Project structure
 
@@ -91,8 +93,8 @@ wrangler.local.json   Local database setup configuration
 - **Unsupported Node / node:sqlite unavailable:** install Node 24 LTS and rerun `npm ci`.
 - **Port in use:** stop the other process or choose another port as shown above.
 - **Missing database table:** stop the server, run `npm run db:setup`, then restart `npm run dev`.
-- **Sign-in fails in npm start:** use `npm run dev` for simulated sign-in. The built Worker expects hosting-provided authentication.
-- **Hosted access denied:** sign in with a ChatGPT account using the invited email. The local demo always uses its configured development identity.
-- **Another device cannot open the app:** local simulated sign-in accepts only loopback connections. Use a hosted deployment for a shared workspace.
+- **Verification email missing:** production requires Resend. Local development provides a confirmation link; use `npm run dev` to test signup without an email provider.
+- **Login denied:** verify your email and choose the account type used when registering. Use Forgot password if needed.
+- **Another device cannot open the app:** development binds to loopback by default. Use an HTTPS hosted deployment for a shared workspace.
 
 Vendored tooling retains its original license notices, including `scripts/vite/sites-vite-plugin.LICENSE` and files under `vendor/`.

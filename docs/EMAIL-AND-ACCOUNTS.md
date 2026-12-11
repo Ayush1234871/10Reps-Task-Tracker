@@ -1,0 +1,59 @@
+# Accounts and automatic task emails
+
+## Account creation
+
+Anyone with the workspace link can register a normal member account using their own email. The form saves name, job role, morning start/end times (IST), daily work target, and flexible evening hours. No invitation is required. Email verification activates the profile; it then appears in the shared workspace, work-hours cards, and person filters. This intentionally makes a verified new member part of the same shared team.
+
+Passwords are hashed with a per-account random salt using PBKDF2-SHA256 (100,000 iterations, for Workers compatibility). They are not stored in the shared `records` table or returned to the browser. Opaque session tokens are stored as hashes, expire after seven days, and use HttpOnly, SameSite cookies (Secure on HTTPS). Login/signup endpoints are throttled. Password-reset links expire after 30 minutes; verification links expire after 24 hours. Resetting a password invalidates existing sessions.
+
+Selecting Admin does not grant permission. Existing authorized admin email addresses in `app/access.ts` must verify their email. Additional admins need the deployment's secret `ADMIN_REGISTRATION_KEY` and email verification. Choose a long random key, keep it private, and do not put it in frontend code. On the original live Site, `TRUST_SITES_IDENTITY=true` enables the verified platform identity adapter during migration. Keep that option unset on standalone deployments. Existing verified ChatGPT Sites identities can create their password without repeating email verification for that same address. Existing sign-in sessions are preserved during migration; use **Account setup** to register a password.
+
+## Local development
+
+`npm run dev` initializes all local tables. Register with a disposable email and password. The local server returns a development-only confirmation link instead of sending email; click it and then log in. Additional local admin registration uses `local-admin-setup` as the key. These development variables are only bound by Vite in serve mode, never in the production build. Do not set `AUTH_LOCAL_PREVIEW` on a deployed site.
+
+## Connect Resend for production
+
+1. Create a Resend account and add a sending domain you own. Add the DNS records Resend supplies and wait for verification. A personal Gmail address cannot serve as your verified sending domain.
+2. Create a sending API key in Resend.
+3. Set these **server-side runtime settings** on your deployed Site/Worker:
+
+   | Setting | Value |
+   | --- | --- |
+   | `RESEND_API_KEY` | Your Resend API key; mark it secret |
+   | `MAIL_FROM` | A sender on your verified domain, such as `10Reps <tasks@your-domain.com>` |
+   | `APP_URL` | Your deployed workspace origin, using HTTPS |
+   | `REMINDER_CRON_KEY` | A long random secret shared only with the scheduler |
+   | `ADMIN_REGISTRATION_KEY` | Optional secret for authorizing additional admins |
+
+4. Apply runtime settings through the hosting provider and redeploy when required. Never commit API keys or local `.dev.vars` files.
+5. Register a test account using an email you control. Verify the received message, log in, test password reset, and assign a test task. Check **Team > Email reminders** for provider acceptance or errors. Real email delivery cannot be verified until Resend is configured. A `sent` job means the provider accepted the request; it is not an inbox-delivery guarantee.
+
+Official references: [Resend sending API](https://resend.com/docs/api-reference/emails/send-email), [verified domains](https://resend.com/docs/dashboard/domains/introduction), and [idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys).
+
+Without Resend configured, new registrations remain pending verification and task emails stay queued. The UI reports this; it never reports a real email as sent. After setup, users can request **Resend verification**. Verification/password-reset messages are sent directly rather than put in the task queue.
+
+## Scheduler (runs while all tabs are closed)
+
+The repository includes `.github/workflows/reminders.yml`, which checks every 15 minutes and can also be run manually. Add these GitHub Actions repository secrets:
+
+| Secret | Value |
+| --- | --- |
+| `REMINDER_URL` | `https://your-workspace-domain/api/reminders` |
+| `REMINDER_CRON_KEY` | Exactly the secret set on the deployed app |
+
+Use GitHub repository **Settings > Secrets and variables > Actions**. The scheduler sends an authenticated POST; the endpoint rejects missing/incorrect credentials. The key is not in URLs or source code. If the secrets are missing, the workflow reports that it is inactive. If Resend is missing, the endpoint reports `configured: false` without sending email. GitHub schedules can run late and may be disabled after prolonged repository inactivity; check Actions periodically. They do not guarantee delivery at an exact minute.
+
+Alternatively, a standalone Cloudflare deployment can connect a Cron Trigger to the exported Worker `scheduled` handler. ChatGPT Sites does not automatically configure that trigger from this source. Configure one unattended scheduler and verify it; browser polling is not a scheduler.
+
+## Admin controls and task rules
+
+- All active members can see shared tasks and assign tasks to one another. Admins see the same shared data plus email settings and delivery logs.
+- Assignment emails are queued atomically with a successful task creation/reassignment. Ordinary status edits do not resend assignment emails.
+- Admins can enable/disable task email, assignment notices, and deadline reminders, and choose 1–168 hours of lead time (default 24).
+- Tasks have an IST deadline time, defaulting to 23:59 on their due date. A scheduler sends one reminder once the lead-time threshold is reached, before the deadline, while the task is incomplete.
+- Completed/deleted/reassigned tasks and changed deadlines cancel obsolete queued reminders. New deadline/assignee combinations get independent reminders.
+- **Send reminder** in an assigned, incomplete task queues an admin-requested reminder (deduplicated per task/assignee/hour).
+- Delivery uses persistent jobs, atomic leases, provider idempotency keys, and bounded exponential retries (eight attempts). Failed jobs remain visible in the admin log. Check provider settings and use a new manual reminder if retries are exhausted.
+
+The scheduler must be configured in addition to the email provider. Completing the code or deploying it alone does not prove external email delivery works.
