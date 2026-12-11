@@ -6,6 +6,6 @@ export function completedTasksForReport(tasks:RecordRow[],events:RecordRow[],day
   const completion=events.filter(e=>e.data.task===task.id&&e.data.status==='Completed'&&e.data.previousStatus!=='Completed'&&(!resetAt||e.updated>resetAt)&&localDay(e.updated)===day).sort((a,b)=>b.updated.localeCompare(a.updated))[0];
   if(completion)return completion.data.member===member?[{...task,data:{...task.data,title:completion.data.title||task.data.title,member,status:'Completed',completed:completion.updated}}]:[];
   if(events.some(e=>e.data.task===task.id&&e.data.status==='Completed'))return [];
-  return task.data.member===member&&task.data.status==='Completed'&&task.data.completed&&(!resetAt||task.data.completed>resetAt)&&localDay(task.data.completed)===day?[task]:[];
+  return task.data.member===member&&['Completed','Closed'].includes(task.data.status)&&task.data.completed&&(!resetAt||task.data.completed>resetAt)&&localDay(task.data.completed)===day?[task]:[];
  });
 }

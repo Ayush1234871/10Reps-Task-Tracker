@@ -1,3 +1,4 @@
+import {isFinished} from './task-status';
 import {env} from 'cloudflare:workers';
 import {ensureAccounts} from './account-auth';
 
@@ -25,7 +26,7 @@ export const defaultNotifications={enabled:true,assignment:true,deadline:true,le
 export async function notificationSettings(){const r=await env.DB!.prepare("SELECT data FROM records WHERE id='config:notifications'").first<any>();return {...defaultNotifications,...(r?JSON.parse(r.data):{})};}
 export function deadlineAt(task:any){return task.due?Date.parse(task.due+'T'+(task.dueTime||'23:59')+':00+05:30'):NaN;}
 export function assignmentStatement(taskId:string,version:number,data:any,old:any,members:any[],actor:string){
- if(!data.member||data.status==='Completed'||old?.member===data.member)return null;
+ if(!data.member||isFinished(data.status)||old?.member===data.member)return null;
  const member=members.find(m=>m.kind==='member'&&m.id===data.member);if(!member?.data.email)return null;
  const payload={type:'assignment',task:taskId,member:data.member,to:member.data.email,title:data.title,actor};
  return env.DB!.prepare("INSERT OR IGNORE INTO email_jobs(id,payload) SELECT ?,? WHERE changes()>0").bind(`assignment:${taskId}:${version}`,JSON.stringify(payload));
@@ -36,14 +37,14 @@ export async function processReminders(){
  if(!settings.enabled||!mailConfigured())return recordCheck({sent:0,configured:mailConfigured(),enabled:settings.enabled});
  const rows=(await env.DB!.prepare("SELECT * FROM records WHERE kind IN ('task','member')").all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));
  const tasks=rows.filter((r:any)=>r.kind==='task'&&!r.data.deletedTaskId&&!r.data.resetId),members=rows.filter((r:any)=>r.kind==='member');
- if(settings.deadline){for(const t of tasks){const due=deadlineAt(t.data);if(t.data.status==='Completed'||!t.data.member||!Number.isFinite(due)||now>due||now<due-settings.leadHours*3600000)continue;
+ if(settings.deadline){for(const t of tasks){const due=deadlineAt(t.data);if(isFinished(t.data.status)||!t.data.member||!Number.isFinite(due)||now>due||now<due-settings.leadHours*3600000)continue;
   const member=members.find((m:any)=>m.id===t.data.member);if(!member?.data.email||member.data.revoked)continue;
   const id=`deadline:${t.id}:${t.data.member}:${due}:${settings.leadHours}`;
   await env.DB!.prepare('INSERT OR IGNORE INTO email_jobs(id,payload) VALUES(?,?)').bind(id,JSON.stringify({type:'deadline',task:t.id,member:t.data.member,to:member.data.email,title:t.data.title,due})).run();
  }}
  const jobs=(await env.DB!.prepare("SELECT * FROM email_jobs WHERE status IN ('pending','retry','sending') AND next_at<=? AND lease_until<? AND attempts<8 ORDER BY next_at,id LIMIT 15").bind(now,now).all()).results;
  let sent=0;for(const job of jobs as any[]){const p=JSON.parse(job.payload),task=tasks.find((t:any)=>t.id===p.task),member=members.find((m:any)=>m.id===p.member);
-  if(!task||task.data.status==='Completed'||task.data.member!==p.member||!member||member.data.revoked||member.data.email!==p.to||(p.type==='deadline'&&(deadlineAt(task.data)!==p.due||!settings.deadline))||(p.type==='assignment'&&!settings.assignment)){
+  if(!task||isFinished(task.data.status)||task.data.member!==p.member||!member||member.data.revoked||member.data.email!==p.to||(p.type==='deadline'&&(deadlineAt(task.data)!==p.due||!settings.deadline))||(p.type==='assignment'&&!settings.assignment)){
    await env.DB!.prepare("UPDATE email_jobs SET status='cancelled' WHERE id=? AND status!='sent'").bind(job.id).run();continue;
   }
   const claim=await env.DB!.prepare("UPDATE email_jobs SET status='sending',lease_until=?,attempts=attempts+1 WHERE id=? AND lease_until<? AND status IN ('pending','retry','sending')").bind(now+60000,job.id,now).run();if(!claim.meta.changes)continue;

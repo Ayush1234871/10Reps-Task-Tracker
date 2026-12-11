@@ -1,3 +1,4 @@
+import {isFinished} from '../../task-status';
 import {env} from 'cloudflare:workers';
 import {workspaceAccess,denied,sameOrigin} from '../../access';
 import {ensureAccounts} from '../../account-auth';
@@ -21,7 +22,7 @@ export async function POST(req:Request){
  }
  if(b.action==='manual'){
   const t=await env.DB!.prepare("SELECT * FROM records WHERE id=? AND kind='task'").bind(String(b.task||'')).first<any>();if(!t)return reply({error:'Task not found.'},404);const d=JSON.parse(t.data);
-  if(d.status==='Completed'||d.deletedTaskId||!d.member)return reply({error:'Choose an assigned, incomplete task.'},400);
+  if(isFinished(d.status)||d.deletedTaskId||!d.member)return reply({error:'Choose an assigned, incomplete task.'},400);
   const m=await env.DB!.prepare("SELECT data FROM records WHERE id=? AND kind='member'").bind(d.member).first<any>();if(!m)return reply({error:'Assignee unavailable.'},400);
   const member=JSON.parse(m.data);const id=`manual:${t.id}:${d.member}:${Math.floor(Date.now()/3600000)}`;
   await env.DB!.prepare('INSERT OR IGNORE INTO email_jobs(id,payload) VALUES(?,?)').bind(id,JSON.stringify({type:'manual',task:t.id,member:d.member,to:member.email,title:d.title})).run();

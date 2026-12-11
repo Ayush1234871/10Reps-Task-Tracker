@@ -13,8 +13,8 @@ let user={userId:'ayush-test',email:'ayush@example.com'};
 const source=readFileSync('app/api/workspace/route.ts','utf8');
 const identityModule={exports:{}};vm.runInNewContext(ts.transpileModule(readFileSync('app/team-identity.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,identityModule);
 const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-let elapsed=0;class ServerDate extends Date{constructor(value){super(arguments.length?value:Date.now()+elapsed);}}
-const context={exports:{},require(id){if(id==='next/headers')return {headers:async()=>sessionHeaders};if(id==='cloudflare:workers')return {env:{DB:db,TRUST_SITES_IDENTITY:'true'}};if(id.endsWith('team-identity'))return identityModule.exports;if(id.endsWith('access'))return loadModule('app/access.ts');if(id.endsWith('account-auth'))return loadModule('app/account-auth.ts');if(id.endsWith('mail'))return loadModule('app/mail.ts');if(id.includes('chatgpt-auth'))return {getChatGPTUser:async()=>user};throw Error(id);},Response,Request,Headers,URL,TextEncoder,AbortSignal,fetch,console,crypto,Intl,Date:ServerDate};
+let elapsed=0;const serverStart=Date.parse('2026-12-11T00:30:00Z');class ServerDate extends Date{constructor(value){super(arguments.length?value:serverStart+elapsed);}static now(){return serverStart+elapsed;}}
+const context={exports:{},require(id){if(id==='next/headers')return {headers:async()=>sessionHeaders};if(id==='cloudflare:workers')return {env:{DB:db,TRUST_SITES_IDENTITY:'true'}};if(id.endsWith('team-identity'))return identityModule.exports;if(id.endsWith('access'))return loadModule('app/access.ts');if(id.endsWith('account-auth'))return loadModule('app/account-auth.ts');if(id.endsWith('task-status'))return loadModule('app/task-status.ts');if(id.endsWith('mail'))return loadModule('app/mail.ts');if(id.includes('chatgpt-auth'))return {getChatGPTUser:async()=>user};throw Error(id);},Response,Request,Headers,URL,TextEncoder,AbortSignal,fetch,console,crypto,Intl,Date:ServerDate};
 const moduleCache=new Map();
 function loadModule(file){file=resolve(file);if(moduleCache.has(file))return moduleCache.get(file).exports;const mod={exports:{}};moduleCache.set(file,mod);const scoped={...context,exports:mod.exports,require(id){if(id==='next/headers'||id==='cloudflare:workers'||id.includes('chatgpt-auth')||id.endsWith('team-identity'))return context.require(id);const target=resolve(dirname(file),id);if(target.endsWith('.json'))return {default:JSON.parse(readFileSync(target,'utf8'))};return loadModule(target+'.ts');}};vm.runInNewContext(ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,scoped);return mod.exports;}
 vm.runInNewContext(code,context);const {GET,POST}=context.exports;
@@ -127,6 +127,36 @@ assert.equal((await notificationPost({action:'settings',enabled:true,assignment:
 user={userId:'priya-test',email:'priya.sharma@example.com'};data=await (await GET()).json();assert.equal(data.canManageReminders,false);assert.equal((await notifications.GET()).status,403);assert.equal((await notificationPost({action:'settings',enabled:false,leadHours:1})).status,403);assert.equal((await notificationPost({action:'manual',task:fresh.id,canManageReminders:true,role:'admin'})).status,403);
 user={userId:'ritvik-test',email:'ritvik@example.com'};data=await (await GET()).json();assert.equal(data.canManageReminders,true);assert.equal((await notificationPost({action:'manual',task:fresh.id})).ok,true);assert.equal((await notifications.GET()).status,200);
 user=null;assert.equal((await notificationPost({action:'manual',task:fresh.id})).status,401);
+// Closing is a separate state; files, genuine completion dates and history survive.
+user={userId:'ayush-test',email:'ayush@example.com'};
+let closeData=(await (await GET()).json()).records.find(r=>r.id===saved.id);
+const originalCompletion=closeData.data.completed;
+assert.equal((await post({kind:'task',id:fresh.id,version:1,data:{...task,status:'Closed'}})).status,400,'open work cannot skip completion');
+assert.equal((await post({kind:'task',id:saved.id,version:closeData.version,data:{...closeData.data,status:'Closed'}})).ok,true);
+const closedTask=(await (await GET()).json()).records.find(r=>r.id===saved.id);
+assert.equal(closedTask.data.status,'Closed');assert.equal(closedTask.data.completed,originalCompletion);assert.ok(closedTask.data.closedAt);assert.equal(closedTask.data.closedBy,user.email);
+assert.equal((await post({kind:'task',id:saved.id,version:closeData.version,data:{...closeData.data,status:'Open'}})).status,409);
+assert.equal(await (await filesContext.exports.GET(new Request('http://test/api/files?id='+file.id))).text(),'Review notes');
+assert.equal((await notificationPost({action:'manual',task:saved.id})).status,400,'closed tasks cannot receive reminders');
+const scopes=loadModule('app/task-status.ts');
+assert.equal(scopes.inTaskScope(closedTask,'mine','ayush'),false);assert.equal(scopes.inTaskScope(closedTask,'all'),false);assert.equal(scopes.inTaskScope(closedTask,'closed'),true);
+assert.equal((await post({kind:'task',id:saved.id,version:closedTask.version,data:{...closedTask.data,status:'Open'}})).ok,true);
+assert.equal((await (await GET()).json()).records.find(r=>r.id===saved.id).data.closedAt,null);
+// Apply the reviewed source snapshot once, without touching unsourced work or files.
+const sync=loadModule('app/sync-task-sheet.ts'),snapshot=JSON.parse(readFileSync('data/current-task-sheet.json','utf8'));
+let sourceTask=(await (await GET()).json()).records.find(r=>r.kind==='task'&&r.data.number==='01');
+assert.equal((await post({kind:'task',id:sourceTask.id,version:sourceTask.version,data:{...sourceTask.data,status:'In review',description:'A deliberate workspace note',due:'2026-12-25'}})).ok,true);
+const beforeSync=(await (await GET()).json()).records,unsourcedBefore=beforeSync.filter(r=>r.kind==='task'&&!r.id.startsWith('drive-task-'));
+const previewSync=await sync.syncTaskSheet(true);assert.equal(previewSync.dryRun,true);assert.equal(previewSync.total,snapshot.tasks.length);assert.equal((await (await GET()).json()).records.length,beforeSync.length);
+const synced=await sync.syncTaskSheet();assert.equal(synced.created,snapshot.tasks.filter(t=>!beforeSync.some(r=>r.id===t.id)).length);assert.equal(synced.closed,snapshot.tasks.filter(t=>t.status==='Closed').length);
+data=await (await GET()).json();assert.equal(data.records.filter(r=>r.kind==='task-snapshot').length,0,'raw rollback snapshots stay out of workspace responses');
+assert.deepEqual(data.records.filter(r=>r.kind==='task'&&!r.id.startsWith('drive-task-')),unsourcedBefore);
+assert.equal(data.records.find(r=>r.kind==='task'&&r.data.number==='01').data.status,'In review');assert.equal(data.records.find(r=>r.kind==='task'&&r.data.number==='01').data.description,'A deliberate workspace note');assert.equal(data.records.find(r=>r.kind==='task'&&r.data.number==='01').data.due,'2026-12-25');
+for(const sourceTask of snapshot.tasks.filter(t=>t.status==='Closed')){const stored=data.records.find(r=>r.id===sourceTask.id);assert.equal(stored.data.status,'Closed');if(!beforeSync.find(r=>r.id===stored.id)?.data.completed)assert.equal(stored.data.completed,null,'historical closures must not invent completion dates');}
+assert.equal(data.records.filter(r=>r.kind==='task'&&r.data.number==='27').length,2);
+const countAfter=data.records.length;assert.equal((await sync.syncTaskSheet()).alreadyImported,true);assert.equal((await (await GET()).json()).records.length,countAfter,'retries cannot duplicate task history or links');
+assert.equal(await (await filesContext.exports.GET(new Request('http://test/api/files?id='+file.id))).text(),'Review notes');
+console.log('PASS: complete/close/reopen lifecycle, stale close protection, retained files and completion dates, no closed-task reminders, active/closed filters, source sync dry-run/idempotence, duplicate numbers, and preserved workspace edits.');
 console.log('PASS: admin and Ayush manual reminders, settings, delivery logs, member denial, no other admin escalation, unchanged-response capability, and hourly reminder deduplication.');
 console.log('PASS: email-only invitations, normalized email, automatic profile/name, duplicate protection, normal member permissions, work-hours sessions, and unchanged tasks.');
 console.log('PASS: team reset key, salted key storage, reset operator permissions, report-only reset preserving all other records, shared activity cutoff, task deletion/undo, stale-delete protection, and attached-file recovery.');
