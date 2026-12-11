@@ -52,10 +52,10 @@ Alternatively, a standalone Cloudflare deployment can connect a Cron Trigger to 
 
 - All active members can see shared tasks and assign tasks to one another. Admins see the same shared data plus email settings and delivery logs.
 - Assignment emails are queued atomically with a successful task creation/reassignment. Ordinary status edits do not resend assignment emails.
-- Admins can enable/disable task email, assignment notices, and deadline reminders, and choose 1–168 hours of lead time (default 24).
+- Admins and the configured team lead can enable/disable task email, assignment notices, and deadline reminders, and choose 1–168 hours of lead time (default 24).
 - Tasks have an IST deadline time, defaulting to 23:59 on their due date. A scheduler sends one reminder once the lead-time threshold is reached, before the deadline, while the task is incomplete.
 - Completed/deleted/reassigned tasks and changed deadlines cancel obsolete queued reminders. New deadline/assignee combinations get independent reminders.
-- **Send reminder** in an assigned, incomplete task queues an admin-requested reminder (deduplicated per task/assignee/hour).
+- **Send reminder** is available to admins and the configured team lead in an assigned, incomplete task (deduplicated per task/assignee/hour). The configured team lead can also change reminder settings and view delivery logs; other admin permissions remain unchanged.
 - Delivery uses persistent jobs, atomic leases, provider idempotency keys, and bounded exponential retries (eight attempts). Failed jobs remain visible in the admin log. Check provider settings and use a new manual reminder if retries are exhausted.
 
 The scheduler must be configured in addition to the email provider. Completing the code or deploying it alone does not prove external email delivery works.

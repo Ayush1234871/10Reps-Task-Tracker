@@ -4,14 +4,16 @@ import {ensureAccounts} from '../../account-auth';
 import {notificationSettings,mailConfigured,processReminders} from '../../mail';
 const reply=(v:any,s=200)=>Response.json(v,{status:s,headers:{'Cache-Control':'no-store'}});
 export async function GET(){
- const a=await workspaceAccess();if(!a.allowed)return denied(a);if(a.role!=='admin')return reply({error:'Admin access required.'},403);await ensureAccounts();
+ const a=await workspaceAccess();if(!a.allowed)return denied(a);if(!a.canManageReminders)return reply({error:'Only admins and the team lead can access reminders.'},403);await ensureAccounts();
  const jobs=(await env.DB!.prepare('SELECT id,status,attempts,sent_at,last_error,payload FROM email_jobs ORDER BY rowid DESC LIMIT 30').all()).results.map((r:any)=>{const p=JSON.parse(r.payload);return {id:r.id,status:r.status,attempts:r.attempts,sentAt:r.sent_at,error:r.last_error,title:p.title,to:p.to,type:p.type};});
  const health=await env.DB!.prepare("SELECT data FROM records WHERE id='config:reminder-health'").first<any>();
  return reply({settings:await notificationSettings(),configured:mailConfigured(),jobs,health:health?JSON.parse(health.data):null});
 }
 export async function POST(req:Request){
- const a=await workspaceAccess();if(!a.allowed)return denied(a);if(a.role!=='admin')return reply({error:'Admin access required.'},403);if(!sameOrigin(req))return reply({error:'Invalid origin.'},403);await ensureAccounts();
+ const a=await workspaceAccess();if(!a.allowed)return denied(a);if(!sameOrigin(req))return reply({error:'Invalid origin.'},403);
  const b:any=await req.json();
+ if(!a.canManageReminders)return reply({error:'Only admins and the team lead can manage reminders.'},403);
+ await ensureAccounts();
  if(b.action==='settings'){
   const leadHours=Number(b.leadHours);if(!Number.isInteger(leadHours)||leadHours<1||leadHours>168)return reply({error:'Choose 1–168 hours before the deadline.'},400);
   const settings={enabled:!!b.enabled,assignment:!!b.assignment,deadline:!!b.deadline,leadHours};
