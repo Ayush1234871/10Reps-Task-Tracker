@@ -25,7 +25,7 @@ seed('hritvik','member',{name:'Admin',email:adminEmail,accessRole:'admin'});
 seed('faisal','member',{name:'Candidate',email:memberEmail,userId:'legacy-candidate'});
 seed('alias-profile','member',{name:'Candidate',email:alias});
 seed('alias-session','session',{member:'alias-profile'});
-seed('other','member',{name:'Other',email:'other@example.com'});
+seed('other','member',{name:'Other',email:'other@example.com',invitedBy:alias});
 const h=await identity.hashPassword('old-account-password');
 sql.prepare('INSERT INTO accounts(email,member_id,password_hash,salt,access_role,verified,profile,created) VALUES(?,?,?,?,?,1,?,?)').run(memberEmail,'faisal',h.hash,h.salt,'member',JSON.stringify({name:'Candidate'}),new Date(now).toISOString());
 const oldCookie=await identity.issueSession(memberEmail),oldReset=identity.randomToken();
@@ -62,6 +62,7 @@ for(const id of ['other','hritvik','other-session','other-file','task-own','task
 assert.equal(JSON.parse(sql.prepare("SELECT data FROM records WHERE id='task-own'").get().data).title,'Latest shared task title','concurrent team edits are preserved');
 for(const id of ['task-own','task-deleted'])assert.equal(JSON.parse(sql.prepare('SELECT data FROM records WHERE id=?').get(id).data).member,null);
 assert.equal(JSON.parse(sql.prepare("SELECT data FROM records WHERE id='history'").get().data).actor,'Former teammate');
+assert.equal(JSON.parse(sql.prepare("SELECT data FROM records WHERE id='other'").get().data).invitedBy,undefined,'invitation provenance must not retain a removed email');
 assert.equal(JSON.parse(sql.prepare("SELECT data FROM records WHERE id='other-history'").get().data).member,'other');
 assert.equal(JSON.parse(sql.prepare("SELECT data FROM records WHERE id='backup'").get().data).previousData.member??null,null);
 assert.equal(sql.prepare('SELECT * FROM accounts WHERE email=?').get(memberEmail),undefined);
