@@ -7,6 +7,7 @@ import './dark-theme.css';
 import './task-enhancements.css';
 import './workspace-refined.css';
 import './workspace-polish.css';
+import './bold-theme.css';
 import TeamDirectory from './team-directory';
 import TeamActivity from './team-activity';
 import {TASK_STATUSES,isFinished,inTaskScope} from './task-status';

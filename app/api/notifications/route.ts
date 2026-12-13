@@ -18,7 +18,7 @@ export async function POST(req:Request){
  await ensureAccounts();
  if(b.action==='settings'){
   const leadHours=Number(b.leadHours);if(!Number.isInteger(leadHours)||leadHours<1||leadHours>168)return reply({error:'Choose 1–168 hours before the deadline.'},400);
-  const settings={enabled:!!b.enabled,assignment:!!b.assignment,deadline:!!b.deadline,leadHours};
+  const settings={enabled:!!b.enabled,assignment:!!b.assignment,deadline:!!b.deadline,timeOff:b.timeOff!==false,leadHours};
   await env.DB!.prepare("INSERT INTO records(id,kind,data,version,updated) VALUES('config:notifications','config',?,1,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,version=records.version+1,updated=excluded.updated").bind(JSON.stringify(settings),new Date().toISOString()).run();return reply({ok:true,message:'Email preferences saved.'});
  }
  if(b.action==='manual'){

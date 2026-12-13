@@ -29,6 +29,8 @@ npm run dev -- --port 5174
 - Deliverable uploads (up to 20 MB each) and links saved against tasks.
 - Persistent clock-in/clock-out sessions and daily totals in IST.
 - Team work-hours cards, calendar filters, leave, and week offs.
+- Automatic team emails for scheduled leave/week offs, date changes, and cancellations; separate settings and delivery logs.
+- Pure black backgrounds, stronger charcoal cards, and bright lime accents across desktop and mobile.
 - Daily reports and exports, with the existing protected report/activity reset.
 - Open email/password member signup, protected admin signup, profile setup, and password reset.
 - Automatic assignment emails, configurable deadline reminders, admin delivery logs, and a background scheduler.

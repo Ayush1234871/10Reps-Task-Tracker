@@ -2,6 +2,7 @@ import {emailFingerprint} from '../../member-access';
 import {closeExpiredSessions} from '../../session-maintenance';
 import {isFinished,TASK_STATUSES} from '../../task-status';
 import {ensureAccounts} from '../../account-auth';
+import {timeOffStatements} from '../../time-off-notifications';
 import {assignmentStatement,processReminders} from '../../mail';
 import { env } from 'cloudflare:workers';
 import {matchesMember} from '../../team-identity';
@@ -48,7 +49,7 @@ export async function POST(req:Request){
  const kind=b.kind,id=b.id||crypto.randomUUID();if(!['task','update','leave','member'].includes(kind))return json({error:'Unsupported record.'},400);
  const old=all.find(r=>r.id===id&&!r.data.deletedTaskId);if(all.some(r=>r.id===id&&r.data.deletedTaskId))return json({error:'This task is deleted. Undo deletion before editing.'},409);if(old&&old.kind!==kind)return json({error:'Invalid record type.'},400);
  if(kind==='member'&&!old)return json({error:'Use profile setup.'},400);
- if(b.action==='delete'){if(kind!=='leave')return json({error:'Cannot delete this record.'},400);const r=await db.prepare('DELETE FROM records WHERE id=? AND version=?').bind(id,b.version).run();return r.meta.changes?json({ok:true}):json({error:'Record changed. Refresh and try again.'},409);}
+ if(b.action==='delete'){if(kind!=='leave')return json({error:'Cannot delete this record.'},400);if(!old)return json({error:'Time off not found.'},404);const notices=timeOffStatements(id,old.data,old.data,all,user.email,true);const r=(await db.batch([db.prepare('DELETE FROM records WHERE id=? AND version=?').bind(id,b.version),...notices]))[0];if(r.meta.changes&&notices.length)try{await processReminders();}catch{}return r.meta.changes?json({ok:true,message:'Time off removed.'}):json({error:'Record changed. Refresh and try again.'},409);}
  const d=b.data||{};let data:any;
  if(kind==='member'){if(access.role!=='admin'&&old.id!==me?.id)return json({error:'Edit your own profile only.'},403);if(!clean(d.name,80))return json({error:'Name is required.'},400);data={...old.data,name:clean(d.name,80),role:clean(d.role||old.data.role,120),dailyHours:Math.max(1,Math.min(16,Number(d.dailyHours)||old.data.dailyHours||8.5)),morningStart:/^\d{2}:\d{2}$/.test(d.morningStart)?d.morningStart:old.data.morningStart,morningEnd:/^\d{2}:\d{2}$/.test(d.morningEnd)?d.morningEnd:old.data.morningEnd};}
  else{if(!(kind==='task'&&!d.member)&&!all.some(r=>r.kind==='member'&&r.id===d.member))return json({error:'Choose a team member.'},400);
@@ -59,6 +60,7 @@ export async function POST(req:Request){
  const write=old?db.prepare('UPDATE records SET data=?,version=version+1,updated=? WHERE id=? AND version=?').bind(JSON.stringify(data),now,id,b.version):db.prepare('INSERT INTO records(id,kind,data,version,updated) VALUES(?,?,?,1,?)').bind(id,kind,JSON.stringify(data),now);
  const history=db.prepare("INSERT INTO records(id,kind,data,version,updated) SELECT ?,'event',?,1,? WHERE changes()>0").bind(crypto.randomUUID(),JSON.stringify({task:id,actor:user.email,actorMember:me?.id||null,title:data.title,status:data.status,previousStatus:old?.data.status||null,member:data.member}),now);
  const assignment=kind==='task'?assignmentStatement(id,(old?.version||0)+1,data,old?.data,all,user.email):null;
- const r=kind==='task'?(await db.batch([write,history,...(assignment?[assignment]:[])]))[0]:await write.run();if(!r.meta.changes)return json({error:'Someone updated this record. Refresh and try again.'},409);if(assignment)try{await processReminders();}catch{}return json({ok:true,id,...(kind==='task'&&data.status==='Closed'?{message:'Task closed. View it in Closed.'}:kind==='task'&&old?.data.status==='Closed'?{message:'Task reopened.'}:{})});
+ const timeOff=kind==='leave'?timeOffStatements(id,data,old?.data,all,user.email):[];
+ const r=kind==='task'?(await db.batch([write,history,...(assignment?[assignment]:[])]))[0]:kind==='leave'?(await db.batch([write,...timeOff]))[0]:await write.run();if(!r.meta.changes)return json({error:'Someone updated this record. Refresh and try again.'},409);if(assignment||timeOff.length)try{await processReminders();}catch{}return json({ok:true,id,...(kind==='task'&&data.status==='Closed'?{message:'Task closed. View it in Closed.'}:kind==='task'&&old?.data.status==='Closed'?{message:'Task reopened.'}:{})});
  }catch(e){console.error(e);return json({error:'Unable to save. Please try again.'},500);}
 }

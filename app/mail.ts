@@ -1,3 +1,4 @@
+import {timeOffMessage} from './time-off-notifications';
 import {purgeRemovedFiles} from './member-access';
 import {closeExpiredSessions} from './session-maintenance';
 import {isFinished} from './task-status';
@@ -24,7 +25,7 @@ export async function sendEmail(id:string,to:string,subject:string,text:string){
  if(!r.ok)throw Error(`Email provider returned ${r.status}.`);
  const d:any=await r.json();if(!d.id)throw Error('Email provider did not confirm acceptance.');return d.id;
 }
-export const defaultNotifications={enabled:true,assignment:true,deadline:true,leadHours:24};
+export const defaultNotifications={enabled:true,assignment:true,deadline:true,timeOff:true,leadHours:24};
 export async function notificationSettings(){const r=await env.DB!.prepare("SELECT data FROM records WHERE id='config:notifications'").first<any>();return {...defaultNotifications,...(r?JSON.parse(r.data):{})};}
 export function deadlineAt(task:any){return task.due?Date.parse(task.due+'T'+(task.dueTime||'23:59')+':00+05:30'):NaN;}
 export function assignmentStatement(taskId:string,version:number,data:any,old:any,members:any[],actor:string){
@@ -37,7 +38,7 @@ async function recordCheck(result:any){await env.DB!.prepare("INSERT INTO record
 export async function processReminders(){
  await ensureAccounts();await purgeRemovedFiles();await closeExpiredSessions();const now=Date.now(),settings=await notificationSettings();
  if(!settings.enabled||!mailConfigured())return recordCheck({sent:0,configured:mailConfigured(),enabled:settings.enabled});
- const rows=(await env.DB!.prepare("SELECT * FROM records WHERE kind IN ('task','member')").all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));
+ const rows=(await env.DB!.prepare("SELECT * FROM records WHERE kind IN ('task','member','leave')").all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));
  const tasks=rows.filter((r:any)=>r.kind==='task'&&!r.data.deletedTaskId&&!r.data.resetId),members=rows.filter((r:any)=>r.kind==='member');
  if(settings.deadline){for(const t of tasks){const due=deadlineAt(t.data);if(isFinished(t.data.status)||!t.data.member||!Number.isFinite(due)||now>due||now<due-settings.leadHours*3600000)continue;
   const member=members.find((m:any)=>m.id===t.data.member);if(!member?.data.email||member.data.revoked)continue;
@@ -46,12 +47,16 @@ export async function processReminders(){
  }}
  const jobs=(await env.DB!.prepare("SELECT * FROM email_jobs WHERE status IN ('pending','retry','sending') AND next_at<=? AND lease_until<? AND attempts<8 ORDER BY next_at,id LIMIT 15").bind(now,now).all()).results;
  let sent=0;for(const job of jobs as any[]){const p=JSON.parse(job.payload),task=tasks.find((t:any)=>t.id===p.task),member=members.find((m:any)=>m.id===p.member);
-  if(!task||isFinished(task.data.status)||task.data.member!==p.member||!member||member.data.revoked||member.data.email!==p.to||(p.type==='deadline'&&(deadlineAt(task.data)!==p.due||!settings.deadline))||(p.type==='assignment'&&!settings.assignment)){
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));
+  const timeOff=p.type==='time-off'?timeOffMessage(p,rows,today,env.APP_URL!):null;
+  const invalidTask=p.type!=='time-off'&&(!task||isFinished(task.data.status)||task.data.member!==p.member||(p.type==='deadline'&&(deadlineAt(task.data)!==p.due||!settings.deadline))||(p.type==='assignment'&&!settings.assignment));
+  if(!member||member.data.revoked||member.data.email.trim().toLowerCase()!==p.to.trim().toLowerCase()||invalidTask||(p.type==='time-off'&&(!settings.timeOff||!timeOff))){
    await env.DB!.prepare("UPDATE email_jobs SET status='cancelled' WHERE id=? AND status!='sent'").bind(job.id).run();continue;
   }
   const claim=await env.DB!.prepare("UPDATE email_jobs SET status='sending',lease_until=?,attempts=attempts+1 WHERE id=? AND lease_until<? AND status IN ('pending','retry','sending')").bind(now+60000,job.id,now).run();if(!claim.meta.changes)continue;
-  try{const subject=p.type==='assignment'?'You have been assigned a new task':'Task deadline reminder';const due=Number.isFinite(deadlineAt(task.data))?new Date(deadlineAt(task.data)).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'Not scheduled';
-   await sendEmail(job.id,p.to,`${subject}: ${task.data.title}`,`${member.data.name},\n\n${subject}: ${task.data.title}\nStatus: ${task.data.status}\nDeadline: ${due}\n\nOpen the task in your workspace: ${env.APP_URL}\n`);
+  try{if(timeOff)await sendEmail(job.id,p.to,timeOff.subject,timeOff.text);
+   else{const subject=p.type==='assignment'?'You have been assigned a new task':p.type==='manual'?'Task reminder':'Task deadline reminder';const due=Number.isFinite(deadlineAt(task.data))?new Date(deadlineAt(task.data)).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'Not scheduled';
+   await sendEmail(job.id,p.to,`${subject}: ${task.data.title}`,`${member.data.name},\n\n${subject}: ${task.data.title}\nStatus: ${task.data.status}\nDeadline: ${due}\n\nOpen the task in your workspace: ${env.APP_URL}\n`);}
    await env.DB!.prepare("UPDATE email_jobs SET status='sent',sent_at=?,lease_until=0,last_error=NULL WHERE id=?").bind(new Date().toISOString(),job.id).run();sent++;
   }catch(e){
    const code=(e as any).code;

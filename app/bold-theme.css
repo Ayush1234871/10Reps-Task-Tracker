@@ -1,0 +1,65 @@
+/* Pure black canvas, raised charcoal surfaces, and a brighter lime hierarchy. */
+:root{--bg:#000;--ink:#f5f8ef;--muted:#b3bcae;--line:#3a4135;--green:#b4ff00}
+html,body,.app,.main,.sign-in-screen{background:#000;color:var(--ink)}
+.sidebar,.topbar{background:#000;border-color:#30372b}
+.panel,.stat,.member-card,.modal,.sign-in-card{background:#161916;border:1px solid #414b39;box-shadow:inset 0 1px 0 #ffffff0c,0 12px 32px #0008}
+.panel-heading,.activity-heading{background:#1b2118;border-color:#3b4533}
+.page-heading h1,.section-title h2,.panel-heading h2,.directory-card h3,.member-card h3,.directory-numbers strong{color:#f8fff1;font-weight:800}
+.section-kicker,.eyebrow{color:#c2f779;font-weight:700}
+.breadcrumb,.sync,.muted,.role,.directory-role,.clock-panel .timer-help,.overview-card-footer small,.directory-contact,.directory-contact>span:nth-child(2){color:#b7c1ae}
+.stat{background:linear-gradient(135deg,#20271a,#151a12);border-color:#4c5b3d}
+.stat strong{color:#f8fff0;font-weight:800}
+.stat>div,.stat small{color:#c3cdb9}
+.stat-icon{background:#2d3d1e;border-color:#627e3d}
+.stat>div .stat-icon svg{color:#d1ff8d}
+.stat.stat-0{background:#b4ff00;border-color:#cdff65;box-shadow:0 0 26px #b4ff0010}
+.stat.stat-0 strong,.stat.stat-0 small,.stat.stat-0>div,.stat.stat-0 .stat-icon svg{color:#111b03}
+.stat.stat-0 .stat-icon{background:#111b0312;border-color:#263a0340}
+.overview-clock{background:linear-gradient(145deg,#202b15,#11170d);border-color:#82b845;box-shadow:inset 0 0 0 1px #b4ff0012,0 12px 32px #0008}
+.overview-clock .panel-heading{background:transparent}
+.overview-clock .clock-face{color:#c6ff70;font-size:44px;font-weight:800;letter-spacing:-1.5px}
+.overview-clock .clock-face span{color:#c0cdb2}
+.workday-state{color:#dae6cf;background:#27341d;border-color:#526d36}
+.workday-state.on{color:#ceff76;background:#365a16;border-color:#92c956}
+.overview-people .member-card,.directory-card{background:#171c14;border-color:#46543b;border-top:3px solid #86b546}
+.overview-people .current-task,.current-task,.directory-presence,.shared-timer{background:#080b06;border-color:#3d512b}
+.overview-people .current-task small{color:#b6d98e}
+.overview-people .current-task p,.overview-people .current-task button{color:#e1efd4}
+.overview-people .member-numbers>strong,.directory-presence>strong{color:#d6ff9a;font-weight:750}
+.progress{background:#344627}.progress i{background:#b4ff00}
+.primary{background:#b4ff00;border-color:#cbff60;color:#101900;font-weight:750;box-shadow:0 4px 14px #b4ff0012}
+.primary:hover{background:#c6ff41;border-color:#dbff94;box-shadow:0 0 18px #b4ff0020}
+.secondary{background:#27341d;border-color:#607947;color:#edffe0;font-weight:600}
+.secondary:hover{background:#344a24;border-color:#a3d671}
+.icon:hover,.nav:hover{background:#26331b}
+.text-button{color:#c2f78a}.nav.active{background:#b4ff00;color:#0e1603}
+input,select,textarea,.search,.task-table select{background-color:#080c05;border-color:#556d3d;color:#f1f8e9}
+input::placeholder,textarea::placeholder{color:#9daa8e}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid #b4ff00;outline-offset:3px}
+.task-tabs button{background:#1b2414;border-color:#4e6337;color:#d9e8cc}
+.task-tabs button.selected{background:#b4ff00;border-color:#b4ff00;color:#101a03}
+th{background:#080c06;color:#c0d1ad;font-weight:650}
+td,.focus-item,.activity-row,.directory-numbers,.directory-numbers>div{border-color:#3b4831}
+.task-table tr:hover{background:#222e17}.task-title,.focus-item .task-title{color:#effce3}
+.focus-task-icon,.activity-marker{background:#2c411a;border-color:#60843a;color:#d4ff9f}
+.activity-content,.agenda-task{background:#0a1006;border-color:#3d552a}
+.activity-byline strong,.activity-task-link{color:#edfce0}
+.activity-content>p,.activity-byline time,.activity-timeline>section>h3,.activity-more>span,.directory-numbers span{color:#afc399}
+.planner-summary,.planner-arrows,.planner-legend,.planner-weekdays{background:#0b1007;border-color:#485d32}
+.planner-day{background:#192212;border-color:#3b4c2b}
+.planner-day.outside{background:#070b04}
+.planner-day.selected{background:#2c4218;box-shadow:inset 0 0 0 2px #b4ff00}
+.planner-event{background:#304b1b;border-color:#658c39;color:#e1ffc5}
+.planner-event.deadline{background:#3e5d19;border-color:#85b64e;color:#edffd8}
+.planner-event.off,.agenda-leave{background:#49371b;border-color:#93703d;color:#ffe2aa}
+.planner-event.finished{background:#283520;border-color:#526b3b;color:#c7dcb1}
+.day-agenda>header{background:#293d18;border-color:#6d9643}
+.management-bar,.admin-reset,.attendance-banner,.report-banner,.mentor-box,.removal-summary{background:#1d2a13;border-color:#526d37}
+.modal{background:#171d13;border-color:#657e4b;box-shadow:0 30px 120px #000d}
+.modal-heading,.modal-actions,.attachments{border-color:#425333}
+.attachments,.source-brief{background:#0a1006}
+.file-link,.task-deliverables a{background:#243717;border-color:#557d34;color:#e4ffd0}
+.team-reminders>summary{color:#e2f9cc}.team-reminders .email-settings{background:none}
+.sign-in-card{background:#141b0f;border-color:#648843}
+.account-fields input,.account-fields select{background:#070c04;border-color:#557d35;color:#f0ffe1}
+@media(max-width:560px){.overview-clock .clock-face{font-size:40px}}

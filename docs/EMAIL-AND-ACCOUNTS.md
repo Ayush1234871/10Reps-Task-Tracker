@@ -18,6 +18,14 @@ A minimal SHA-256 fingerprint of each removed email and retired profile IDs rema
 
 Uploaded-object deletion is durable: access and file metadata are removed immediately, while temporary storage errors retry through the background scheduler. This removes live app data, not copies previously downloaded, the original externally linked Drive files, or hosting-provider backup history. Shared task descriptions remain team content.
 
+## Leave and week-off email notifications
+
+Saving new leave or a week off automatically queues an email to every other active teammate, including admins. Notices include the person’s name, leave/week-off type, inclusive start/end dates, and workspace link. Calendar notes are excluded from emails. Date/type/person changes send an updated notice, and removing time off sends a cancellation. Note-only edits do not send another email. Historical time off is not announced after it has ended.
+
+**Team > Reminder settings & delivery logs > Notify the team about leave and week offs** controls these notices independently of task-assignment and deadline options; the global email switch applies to all types. Admins and the configured team lead retain access to these settings and logs. Time-off notifications default to enabled for existing workspaces.
+
+Notices use the existing signed Gmail gateway and durable email queue. They are saved atomically with the calendar change, exclude removed/revoked people, deduplicate email addresses, retry temporary delivery failures, and cancel obsolete unsent schedules. Existing leave entries are not emailed merely because this feature is deployed. No new external service or runtime secret is required.
+
 ## Local development
 
 `npm run dev` initializes all local tables. Register with a disposable email and password. The local server returns a development-only confirmation link instead of sending email; click it and then log in. Additional local admin registration uses `local-admin-setup` as the key. These development variables are only bound by Vite in serve mode, never in the production build. Do not set `AUTH_LOCAL_PREVIEW` on a deployed site.
