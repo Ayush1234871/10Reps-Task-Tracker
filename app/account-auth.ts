@@ -1,4 +1,6 @@
+import {readWithRetry} from './db-read';
 import {env} from 'cloudflare:workers';
+import {isEmailBlocked,emailFingerprint} from './member-access';
 import {headers} from 'next/headers';
 
 export const accountSchema = [
@@ -12,7 +14,7 @@ export const accountSchema = [
 ];
 let ready:Promise<unknown>|undefined;
 export async function ensureAccounts(){
- if(!ready)ready=env.DB!.prepare('SELECT email FROM accounts LIMIT 1').first().catch(e=>{ready=undefined;throw e;});
+ if(!ready)ready=readWithRetry(()=>env.DB!.prepare('SELECT email FROM accounts LIMIT 1').first()).catch(e=>{ready=undefined;throw e;});
  await ready;
 }
 const hex=(b:ArrayBuffer)=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
@@ -28,15 +30,16 @@ export async function getSessionUser(){
  await ensureAccounts();
  const h=await headers(),token=h.get('cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('tenreps_session='))?.slice(16);
  if(!token||!/^[a-f0-9]{64}$/.test(token))return null;
- const row=await env.DB!.prepare('SELECT a.email,a.member_id,a.profile FROM account_sessions s JOIN accounts a ON a.email=s.email WHERE s.token_hash=? AND s.expires>? AND a.verified=1').bind(await digest(token),Date.now()).first<any>();
- if(!row)return null;
+ const tokenHash=await digest(token);
+ const row=await readWithRetry(()=>env.DB!.prepare('SELECT a.email,a.member_id,a.profile FROM account_sessions s JOIN accounts a ON a.email=s.email WHERE s.token_hash=? AND s.expires>? AND a.verified=1').bind(tokenHash,Date.now()).first<any>());
+ if(!row||await isEmailBlocked(row.email))return null;
  const p=JSON.parse(row.profile);return {userId:row.member_id,email:row.email,displayName:p.name,fullName:p.name};
 }
 export function sessionCookie(token:string,req:Request,maxAge=7*86400){
  const secure=new URL(req.url).protocol==='https:'?'; Secure':'';
  return `tenreps_session=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
 }
-export async function issueSession(email:string){const token=randomToken();await env.DB!.prepare('INSERT INTO account_sessions(token_hash,email,expires) VALUES(?,?,?)').bind(await digest(token),email,Date.now()+7*86400000).run();return token;}
+export async function issueSession(email:string,memberId?:string){if(await isEmailBlocked(email))throw Error('Workspace access has been removed.');const token=randomToken();const result=await env.DB!.prepare('INSERT INTO account_sessions(token_hash,email,expires) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM accounts WHERE email=? AND verified=1 AND (? IS NULL OR member_id=?)) AND NOT EXISTS(SELECT 1 FROM removed_emails WHERE email_hash=?)').bind(await digest(token),email,Date.now()+7*86400000,email,memberId||null,memberId||null,await emailFingerprint(email)).run();if(!result.meta.changes)throw Error('Account unavailable.');return token;}
 export async function rateLimit(req:Request,email:string){
  await ensureAccounts();const now=Date.now(),bucket=Math.floor(now/900000),ip=req.headers.get('CF-Connecting-IP')||'local';
  for(const [key,max]of [[`ip:${ip}`,60],[`email:${email}`,15]] as const){

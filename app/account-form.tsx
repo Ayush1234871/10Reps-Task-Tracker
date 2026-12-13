@@ -1,4 +1,5 @@
 'use client';
+import {apiFetch,ApiTransportError} from './api-client';
 import './account.css';
 import {useEffect,useState} from 'react';
 type Props={onDone:()=>void;onCancel?:()=>void;email?:string};
@@ -7,7 +8,7 @@ export default function AccountForm({onDone,onCancel,email=''}:Props){
  const [form,setForm]=useState({email,password:'',name:'',role:'',accessRole:'member',morningStart:'06:00',morningEnd:'13:30',dailyHours:'8.5',eveningHours:'1',adminKey:''});
  useEffect(()=>{const p=new URLSearchParams(location.search);if(p.get('token')){setToken(p.get('token')!);setMode(p.get('accountAction')==='reset'?'reset-password':'confirm');history.replaceState({},'',location.pathname);}},[]);
  const field=(name:keyof typeof form,label:string,type='text',extra:any={})=><label>{label}<input {...extra} type={type} required value={form[name]} onChange={e=>setForm({...form,[name]:e.target.value})}/></label>;
- async function submit(action=mode){setBusy(true);setNotice('');setPreview('');try{const r=await fetch('/api/account',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form,action,token})});const d:any=await r.json();if(!r.ok)throw Error(d.error);if(action==='login'){onDone();return;}setNotice(d.message||'Saved.');setPreview(d.previewUrl||'');if(action==='signup'||action==='confirm'||action==='reset-password')setMode('login');}catch(e:any){setNotice(e.message);}finally{setBusy(false);}}
+ async function submit(action=mode){setBusy(true);setNotice('');setPreview('');try{const r=await apiFetch('/api/account',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form,action,token})});const d:any=await r.json();if(!r.ok)throw Error(d.error);if(action==='login'){onDone();return;}setNotice(d.message||'Saved.');setPreview(d.previewUrl||'');if(action==='signup'||action==='confirm'||action==='reset-password')setMode('login');}catch(e:any){setNotice(e.message);}finally{setBusy(false);}}
  return <div className="sign-in-screen"><section className="sign-in-card account-card"><div className="brand">10Reps.</div><div className="eyebrow">TEAM WORKSPACE</div><h1>{mode==='signup'?'Create your account':mode==='forgot'?'Reset your password':mode==='confirm'?'Verify your email':mode==='reset-password'?'Choose a new password':'Welcome back'}</h1>{mode==='signup'&&<p>Sign up with your email to join the team.</p>}
  <form onSubmit={e=>{e.preventDefault();submit();}}><fieldset disabled={busy} className="account-fields">
  {['signup','login'].includes(mode)&&<label>Account type<select value={form.accessRole} onChange={e=>setForm({...form,accessRole:e.target.value})}><option value="member">Team member</option><option value="admin">Admin</option></select></label>}

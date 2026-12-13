@@ -1,3 +1,4 @@
+import {isEmailBlocked,emailFingerprint} from '../../member-access';
 import {env} from 'cloudflare:workers';
 import {getChatGPTUser} from '../../chatgpt-auth';
 import {initial,sameOrigin} from '../../access';
@@ -7,19 +8,21 @@ import {sendEmail,mailConfigured} from '../../mail';
 const reply=(v:any,status=200,extra:Record<string,string>={})=>Response.json(v,{status,headers:{'Cache-Control':'no-store',...extra}});
 const validEmail=(s:string)=>s.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 async function activate(account:any){
+ if(await isEmailBlocked(account.email))throw Error('Workspace access removed.');
  const old=await env.DB!.prepare("SELECT * FROM records WHERE id=? AND kind='member'").bind(account.member_id).first<any>();
  const profile={...(old?JSON.parse(old.data):{}),...JSON.parse(account.profile),email:account.email,accessRole:account.access_role};
  await env.DB!.batch([
-  env.DB!.prepare('UPDATE accounts SET verified=1 WHERE email=?').bind(account.email),
-  env.DB!.prepare("INSERT INTO records(id,kind,data,version,updated) VALUES(?,'member',?,1,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,version=records.version+1,updated=excluded.updated").bind(account.member_id,JSON.stringify(profile),new Date().toISOString())
+  env.DB!.prepare('UPDATE accounts SET verified=1 WHERE email=? AND member_id=?').bind(account.email,account.member_id),
+  env.DB!.prepare("INSERT INTO records(id,kind,data,version,updated) SELECT ?,'member',?,1,? WHERE EXISTS(SELECT 1 FROM accounts WHERE email=?) AND NOT EXISTS(SELECT 1 FROM removed_emails WHERE email_hash=?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,version=records.version+1,updated=excluded.updated").bind(account.member_id,JSON.stringify(profile),new Date().toISOString(),account.email,await emailFingerprint(account.email))
  ]);
 }
 async function emailToken(account:any,purpose:string,req:Request){
  const token=randomToken();
- await env.DB!.batch([
+ const issued=await env.DB!.batch([
   env.DB!.prepare('DELETE FROM account_tokens WHERE email=? AND purpose=?').bind(account.email,purpose),
-  env.DB!.prepare('INSERT INTO account_tokens(token_hash,email,purpose,expires) VALUES(?,?,?,?)').bind(await digest(token),account.email,purpose,Date.now()+(purpose==='verify'?86400000:1800000))
+  env.DB!.prepare('INSERT INTO account_tokens(token_hash,email,purpose,expires) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM accounts WHERE email=? AND member_id=?) AND NOT EXISTS(SELECT 1 FROM removed_emails WHERE email_hash=?)').bind(await digest(token),account.email,purpose,Date.now()+(purpose==='verify'?86400000:1800000),account.email,account.member_id,await emailFingerprint(account.email))
  ]);
+ if(!issued[1].meta.changes)throw Error('Account unavailable.');
  const url=(env.APP_URL||new URL(req.url).origin).replace(/\/$/,'')+`/?accountAction=${purpose}&token=${token}`;
  const local=env.AUTH_LOCAL_PREVIEW==='true'&&['localhost','127.0.0.1'].includes(new URL(req.url).hostname);
  if(local)return {previewUrl:url,message:'Development only: use the confirmation link below. No email was sent.'};
@@ -43,16 +46,17 @@ export async function POST(req:Request){
    const purpose=b.action==='confirm'?'verify':'reset',token=String(b.token||'');if(!/^[a-f0-9]{64}$/.test(token))return reply({error:'Invalid or expired confirmation link.'},400);
    if(purpose==='reset'&&(password.length<12||password.length>128))return reply({error:'Use a password with 12–128 characters.'},400);
    const row=await env.DB!.prepare('DELETE FROM account_tokens WHERE token_hash=? AND purpose=? AND expires>? RETURNING *').bind(await digest(token),purpose,Date.now()).first<any>();if(!row)return reply({error:'Invalid or expired confirmation link.'},400);
-   const account=await env.DB!.prepare('SELECT * FROM accounts WHERE email=?').bind(row.email).first<any>();if(!account)return reply({error:'Account unavailable.'},400);
+   const account=await env.DB!.prepare('SELECT * FROM accounts WHERE email=?').bind(row.email).first<any>();if(!account||await isEmailBlocked(account.email))return reply({error:'Account unavailable. Ask your admin for a new invitation.'},403);
    if(purpose==='verify')await activate(account);
    else{
     if(password.length<12||password.length>128)return reply({error:'Use a password with 12–128 characters.'},400);
-    const h=await hashPassword(password);await env.DB!.batch([env.DB!.prepare('UPDATE accounts SET password_hash=?,salt=? WHERE email=?').bind(h.hash,h.salt,row.email),env.DB!.prepare('DELETE FROM account_sessions WHERE email=?').bind(row.email)]);
+    const h=await hashPassword(password);await env.DB!.batch([env.DB!.prepare('UPDATE accounts SET password_hash=?,salt=? WHERE email=? AND member_id=?').bind(h.hash,h.salt,row.email,account.member_id),env.DB!.prepare('DELETE FROM account_sessions WHERE email=?').bind(row.email)]);
    }
    await env.DB!.prepare('DELETE FROM account_tokens WHERE email=? AND purpose=?').bind(row.email,purpose).run();
    return reply({ok:true,message:purpose==='verify'?'Email verified. You can now log in.':'Password changed. Log in with your new password.'});
   }
   if(!validEmail(email))return reply({error:'Enter a valid email address.'},400);
+  if(await isEmailBlocked(email))return reply({error:'Your workspace access was removed. Ask an admin to invite you again.'},403);
   const existing=await env.DB!.prepare('SELECT * FROM accounts WHERE email=?').bind(email).first<any>();
   if(b.action==='forgot'||b.action==='resend'){
    const message='If an eligible account exists, a confirmation email has been requested.';
@@ -66,7 +70,7 @@ export async function POST(req:Request){
    if(!existing.verified)return reply({error:'Verify your email first. Use Resend verification if needed.'},403);
    if(b.accessRole&&b.accessRole!==existing.access_role)return reply({error:'Choose the correct account type for this account.'},403);
    const member=await env.DB!.prepare("SELECT data FROM records WHERE id=? AND kind='member'").bind(existing.member_id).first<any>();if(!member||JSON.parse(member.data).revoked)return reply({error:'Workspace access is unavailable. Contact your admin.'},403);
-   return reply({ok:true},200,{'Set-Cookie':sessionCookie(await issueSession(email),req)});
+   return reply({ok:true},200,{'Set-Cookie':sessionCookie(await issueSession(email,existing.member_id),req)});
   }
   if(b.action!=='signup')return reply({error:'Unknown account action.'},400);
   if(existing)return reply({error:'An account already exists. Log in or reset your password.'},409);
@@ -79,7 +83,7 @@ export async function POST(req:Request){
   const memberRows=(await env.DB!.prepare("SELECT * FROM records WHERE kind='member'").all()).results as any[];
   const old=memberRows.find(r=>JSON.parse(r.data).email?.toLowerCase()===email),memberId=old?.id||'member:'+crypto.randomUUID(),h=await hashPassword(password);
   const profile={name,role,morningStart,morningEnd,dailyHours,eveningHours};
-  const inserted=await env.DB!.prepare('INSERT OR IGNORE INTO accounts(email,member_id,password_hash,salt,access_role,profile,created) VALUES(?,?,?,?,?,?,?)').bind(email,memberId,h.hash,h.salt,admin?'admin':'member',JSON.stringify(profile),new Date().toISOString()).run();if(!inserted.meta.changes)return reply({error:'Account already exists.'},409);
+  const inserted=await env.DB!.prepare('INSERT OR IGNORE INTO accounts(email,member_id,password_hash,salt,access_role,profile,created) SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM removed_emails WHERE email_hash=?)').bind(email,memberId,h.hash,h.salt,admin?'admin':'member',JSON.stringify(profile),new Date().toISOString(),await emailFingerprint(email)).run();if(!inserted.meta.changes)return reply({error:'Account already exists.'},409);
   const account=await env.DB!.prepare('SELECT * FROM accounts WHERE email=?').bind(email).first<any>();
   const identity=env.TRUST_SITES_IDENTITY==='true'?await getChatGPTUser():null;if(identity?.email?.trim().toLowerCase()===email){await activate(account);return reply({ok:true,message:'Account created using your verified existing identity. Log in with your password.'},201);}
   return reply({ok:true,...await emailToken(account,'verify',req)},201);

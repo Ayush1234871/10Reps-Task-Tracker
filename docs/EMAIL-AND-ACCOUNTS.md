@@ -4,11 +4,19 @@ The current deployment uses the **free Gmail sender**. Follow [Gmail setup](GMAI
 
 ## Account creation
 
-Anyone with the workspace link can register a normal member account using their own email. The form saves name, job role, morning start/end times (IST), daily work target, and flexible evening hours. No invitation is required. Email verification activates the profile; it then appears in the shared workspace, work-hours cards, and person filters. This intentionally makes a verified new member part of the same shared team.
+Anyone with the workspace link can register a normal member account using their own email. The form saves name, job role, morning start/end times (IST), daily work target, and flexible evening hours. No invitation is required for a new email. A previously removed email remains blocked until an admin adds it again. Email verification activates the profile; it then appears in the shared workspace, work-hours cards, and person filters. This intentionally makes a verified new member part of the same shared team.
 
 Passwords are hashed with a per-account random salt using PBKDF2-SHA256 (100,000 iterations, for Workers compatibility). They are not stored in the shared `records` table or returned to the browser. Opaque session tokens are stored as hashes, expire after seven days, and use HttpOnly, SameSite cookies (Secure on HTTPS). Login/signup endpoints are throttled. Password-reset links expire after 30 minutes; verification links expire after 24 hours. Resetting a password invalidates existing sessions.
 
 Selecting Admin does not grant permission. Existing authorized admin email addresses in `app/access.ts` must verify their email. Additional admins need the deployment's secret `ADMIN_REGISTRATION_KEY` and email verification. Choose a long random key, keep it private, and do not put it in frontend code. On the original live Site, `TRUST_SITES_IDENTITY=true` enables the verified platform identity adapter during migration. Keep that option unset on standalone deployments. Existing verified ChatGPT Sites identities can create their password without repeating email verification for that same address. Existing sign-in sessions are preserved during migration; use **Account setup** to register a password.
+
+## Removing and re-inviting a member
+
+An admin can choose **Team > Remove**, review the deletion, and type the member’s email to confirm. Admins cannot remove their own account. Removal deletes the member profile, linked password accounts, active sessions, verification/reset tokens, attendance, leave, daily reports (including archives), files/links they uploaded, and their delivery-log entries. Alternate sign-in addresses linked to the same member are also blocked. Shared tasks keep their status/content and become unassigned; other people’s attachments remain. Identity fields are cleared from retained task history and restore snapshots. This operation has no Undo.
+
+A minimal SHA-256 fingerprint of each removed email and retired profile IDs remain to enforce the block and stop old imports or in-flight requests recreating deleted profiles. Removed users cannot log in, register again with those emails, or use old password-reset/verification links. The admin re-invites an email through **Add people**; the app sends an invitation when email delivery is configured. If email delivery fails, access is granted and the admin is told to share the link. Returning members create and verify a new account; old passwords and personal records are not restored. Each linked alternate email requires its own new invitation.
+
+Uploaded-object deletion is durable: access and file metadata are removed immediately, while temporary storage errors retry through the background scheduler. This removes live app data, not copies previously downloaded, the original externally linked Drive files, or hosting-provider backup history. Shared task descriptions remain team content.
 
 ## Local development
 

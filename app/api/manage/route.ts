@@ -1,5 +1,8 @@
 import {env} from 'cloudflare:workers';
 import {workspaceAccess,denied,sameOrigin} from '../../access';
+import {removeMember} from '../../remove-member';
+import {emailFingerprint} from '../../member-access';
+import {sendEmail,mailConfigured} from '../../mail';
 import {matchesMember} from '../../team-identity';
 import {makeResetKey,matchesResetKey} from '../../reset-key';
 const reply=(value:any,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store'}});
@@ -8,6 +11,11 @@ export async function POST(req:Request){
  if(!sameOrigin(req))return reply({error:'Invalid request origin.'},403);
  try{
  const b=await req.json() as any,db=env.DB!,now=new Date().toISOString();
+ if(b.action==='remove-member'){
+  if(access.role!=='admin')return reply({error:'Only an admin can remove people.'},403);
+  const result=await removeMember(String(b.id||''),Number(b.version),String(b.confirmation||''),access.user!);
+  return reply(result,result.status||200);
+ }
  if(b.action==='invite'){
   if(access.role!=='admin')return reply({error:'Only Ritvik can add people.'},403);
   const email=String(b.email||'').trim().toLowerCase(),role='member';
@@ -16,8 +24,10 @@ export async function POST(req:Request){
   const members=(await db.prepare("SELECT * FROM records WHERE kind='member'").all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));
   if(members.some(m=>matchesMember(m,{email})))return reply({ok:true,message:'This email already has access through an existing team profile.'});
   const id='member:'+crypto.randomUUID();
-  const result=await db.prepare("INSERT INTO records(id,kind,data,version,updated) SELECT ?,'member',?,1,? WHERE NOT EXISTS(SELECT 1 FROM records WHERE kind='member' AND lower(json_extract(data,'$.email'))=?)").bind(id,JSON.stringify({name,email,role:'Teammate',accessRole:role,invitedBy:access.user!.email,invitedAt:now}),now,email).run();
-  return reply({ok:true,message:result.meta.changes?`Access granted to ${email}. Share this workspace link; they can sign in with that email.`:'This email already has a team profile.'});
+  const result=await db.batch([db.prepare('DELETE FROM removed_emails WHERE email_hash=?').bind(await emailFingerprint(email)),db.prepare("INSERT INTO records(id,kind,data,version,updated) SELECT ?,'member',?,1,? WHERE NOT EXISTS(SELECT 1 FROM records WHERE kind='member' AND lower(json_extract(data,'$.email'))=?)").bind(id,JSON.stringify({name,email,role:'Teammate',accessRole:role,invitedBy:access.user!.email,invitedAt:now}),now,email)]);
+  let invitationSent=false;
+  if(result[1].meta.changes&&mailConfigured())try{await sendEmail('invite:'+id,email,'You are invited to the 10Reps workspace',`An admin invited you to the 10Reps team workspace. Create a new account with this email at ${env.APP_URL}. If you were previously removed, your old password and data will not be restored.`);invitationSent=true;}catch{}
+  return reply({ok:true,invitationSent,message:result[1].meta.changes?`Access granted to ${email}. ${invitationSent?'An invitation email was sent.':'Share the workspace link with them; the invitation email could not be sent.'} They can create a new account with this email.`:'This email already has a team profile.'});
  }
  if(b.action==='set-reset-key'){
   if(!access.canReset)return reply({error:'Only Ritvik, Ayush, and the workspace owner can configure the team reset key.'},403);

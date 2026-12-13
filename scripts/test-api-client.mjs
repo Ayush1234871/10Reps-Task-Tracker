@@ -1,0 +1,28 @@
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+import ts from 'typescript';
+let replies=[],calls=[];
+const context={exports:{},console,JSON,setTimeout:fn=>{fn();},fetch:async(url,init)=>{calls.push({url,init});const reply=replies.shift();if(reply instanceof Error)throw reply;return reply;}};
+vm.runInNewContext(ts.transpileModule(readFileSync('app/api-client.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,context);
+const {apiFetch}=context.exports;
+const json=(data,status=200)=>Response.json(data,{status});
+replies=[new Response(''),json({records:[{id:'saved-task'}]})];calls=[];
+assert.equal((await (await apiFetch('/api/workspace')).json()).records[0].id,'saved-task');assert.equal(calls.length,2);
+replies=[new Response('{"records":'),json({jobs:[],settings:{enabled:true}})];calls=[];
+assert.deepEqual((await (await apiFetch('/api/notifications')).json()).jobs,[]);assert.equal(calls.length,2);
+replies=[new Response('<html>Temporary error</html>',{status:502}),json({unchanged:true})];
+assert.equal((await (await apiFetch('/api/workspace')).json()).unchanged,true);
+replies=[new TypeError('Failed to fetch'),json({ok:true})];assert.equal((await apiFetch('/api/workspace')).ok,true);
+replies=[new Response(''),new Response('')];calls=[];
+await assert.rejects(apiFetch('/api/workspace'),/workspace is reconnecting/);assert.equal(calls.length,2);
+replies=[new Response('')];calls=[];
+await assert.rejects(apiFetch('/api/workspace',{method:'POST',body:'saved-on-server'}),/Refresh to check whether it was saved/);assert.equal(calls.length,1,'unacknowledged mutations must never retry automatically');
+replies=[json({error:'Access removed'},403)];calls=[];
+const denied=await apiFetch('/api/workspace');assert.equal(denied.status,403);assert.equal((await denied.json()).error,'Access removed');assert.equal(calls.length,1,'authentication failures reach the caller immediately');
+console.log('PASS: empty/truncated JSON, temporary HTML responses and read failures recover with a bounded retry; permanent failures use clear messages; saves never retry; access denials remain immediate.');
+
+const reads={exports:{},setTimeout:fn=>fn()};vm.runInNewContext(ts.transpileModule(readFileSync('app/db-read.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,reads);
+let attempts=0;assert.equal(await reads.exports.readWithRetry(async()=>{if(++attempts===1)throw Error('Transient D1 failure');return 'signed-in-user';}),'signed-in-user');assert.equal(attempts,2);
+attempts=0;await assert.rejects(reads.exports.readWithRetry(async()=>{attempts++;throw Error('Unavailable');}),/Unavailable/);assert.equal(attempts,2);
+console.log('PASS: server database reads retry once and persistent failures stay closed.');

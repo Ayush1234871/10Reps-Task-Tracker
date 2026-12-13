@@ -15,6 +15,13 @@
       "when": 1796961600000,
       "tag": "0001_accounts_and_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797114600000,
+      "tag": "0002_member_removal",
+      "breakpoints": true
     }
   ]
 }

@@ -33,6 +33,8 @@ npm run dev -- --port 5174
 - Open email/password member signup, protected admin signup, profile setup, and password reset.
 - Automatic assignment emails, configurable deadline reminders, admin delivery logs, and a background scheduler.
 - See [Accounts and email setup](docs/EMAIL-AND-ACCOUNTS.md) for account details, or [Free Gmail setup](docs/GMAIL-SETUP.md) to enable email delivery without buying a domain.
+- Admin-only member removal with personal-data deletion, session revocation, blocked re-registration, and admin re-invitation. Shared tasks become unassigned.
+- Resilient background refreshes that keep tasks visible during temporary connection failures.
 - Sample task-sheet import source and automated integration tests.
 
 New local installs start empty; verified signup creates your profile automatically. The checked-in task-sheet snapshot contains optional sample data, not a copy of the current live database. To load it locally after signing in, run this in the browser developer console on the local app:

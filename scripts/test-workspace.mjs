@@ -7,6 +7,7 @@ import ts from 'typescript';
 const sql=new DatabaseSync(':memory:');
 sql.exec('CREATE TABLE records(id TEXT PRIMARY KEY,kind TEXT NOT NULL,data TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1,updated TEXT NOT NULL)');
 sql.exec(readFileSync('drizzle/0001_accounts_and_notifications.sql','utf8'));
+sql.exec(readFileSync('drizzle/0002_member_removal.sql','utf8'));
 const db={prepare(query){let args=[];return {bind(...v){args=v;return this;},async all(){return {results:sql.prepare(query).all(...args)};},async first(){return sql.prepare(query).get(...args);},async run(){const r=sql.prepare(query).run(...args);return {meta:{changes:Number(r.changes)}};}};},async batch(stmts){return Promise.all(stmts.map(s=>s.run()));}};
 let sessionHeaders=new Headers();
 let user={userId:'ayush-test',email:'ayush@example.com'};
@@ -14,7 +15,7 @@ const source=readFileSync('app/api/workspace/route.ts','utf8');
 const identityModule={exports:{}};vm.runInNewContext(ts.transpileModule(readFileSync('app/team-identity.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,identityModule);
 const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 let elapsed=0;const serverStart=Date.parse('2026-12-11T00:30:00Z');class ServerDate extends Date{constructor(value){super(arguments.length?value:serverStart+elapsed);}static now(){return serverStart+elapsed;}}
-const context={exports:{},require(id){if(id==='next/headers')return {headers:async()=>sessionHeaders};if(id==='cloudflare:workers')return {env:{DB:db,TRUST_SITES_IDENTITY:'true'}};if(id.endsWith('team-identity'))return identityModule.exports;if(id.endsWith('access'))return loadModule('app/access.ts');if(id.endsWith('account-auth'))return loadModule('app/account-auth.ts');if(id.endsWith('session-maintenance'))return loadModule('app/session-maintenance.ts');if(id.endsWith('task-status'))return loadModule('app/task-status.ts');if(id.endsWith('mail'))return loadModule('app/mail.ts');if(id.includes('chatgpt-auth'))return {getChatGPTUser:async()=>user};throw Error(id);},Response,Request,Headers,URL,TextEncoder,AbortSignal,fetch,console,crypto,Intl,Date:ServerDate};
+const context={exports:{},require(id){if(id==='next/headers')return {headers:async()=>sessionHeaders};if(id==='cloudflare:workers')return {env:{DB:db,TRUST_SITES_IDENTITY:'true'}};if(id.endsWith('team-identity'))return identityModule.exports;if(id.endsWith('member-access'))return loadModule('app/member-access.ts');if(id.endsWith('access'))return loadModule('app/access.ts');if(id.endsWith('account-auth'))return loadModule('app/account-auth.ts');if(id.endsWith('session-maintenance'))return loadModule('app/session-maintenance.ts');if(id.endsWith('task-status'))return loadModule('app/task-status.ts');if(id.endsWith('mail'))return loadModule('app/mail.ts');if(id.includes('chatgpt-auth'))return {getChatGPTUser:async()=>user};throw Error(id);},setTimeout,Response,Request,Headers,URL,TextEncoder,AbortSignal,fetch,console,crypto,Intl,Date:ServerDate};
 const moduleCache=new Map();
 function loadModule(file){file=resolve(file);if(moduleCache.has(file))return moduleCache.get(file).exports;const mod={exports:{}};moduleCache.set(file,mod);const scoped={...context,exports:mod.exports,require(id){if(id==='next/headers'||id==='cloudflare:workers'||id.includes('chatgpt-auth')||id.endsWith('team-identity'))return context.require(id);const target=resolve(dirname(file),id);if(target.endsWith('.json'))return {default:JSON.parse(readFileSync(target,'utf8'))};return loadModule(target+'.ts');}};vm.runInNewContext(ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,scoped);return mod.exports;}
 vm.runInNewContext(code,context);const {GET,POST}=context.exports;
@@ -50,7 +51,7 @@ user=null;assert.equal((await GET()).status,401);assert.equal((await post({actio
 user={userId:'ayush-test',email:'ayush@example.com'};
 const objects=new Map();const bucket={async put(id,bytes){assert.ok(bytes instanceof ArrayBuffer,'R2 uploads must have a known byte length');objects.set(id,new Uint8Array(bytes));},async get(id){return objects.has(id)?{body:objects.get(id)}:null;}};
 const filesCode=ts.transpileModule(readFileSync('app/api/files/route.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-const filesContext={...context,exports:{},require(id){if(id.endsWith('access'))return loadModule('app/access.ts');if(id==='cloudflare:workers')return {env:{DB:db,BUCKET:bucket}};if(id.includes('chatgpt-auth'))return {getChatGPTUser:async()=>user};throw Error(id);}};
+const filesContext={...context,exports:{},require(id){if(id.endsWith('member-access'))return loadModule('app/member-access.ts');if(id.endsWith('access'))return loadModule('app/access.ts');if(id==='cloudflare:workers')return {env:{DB:db,BUCKET:bucket}};if(id.includes('chatgpt-auth'))return {getChatGPTUser:async()=>user};throw Error(id);}};
 vm.runInNewContext(filesCode,filesContext);
 const link=new FormData();link.set('task',saved.id);link.set('url','javascript:alert(1)');assert.equal((await filesContext.exports.POST(new Request('http://test/api/files',{method:'POST',body:link}))).status,400);
 link.set('url','https://drive.google.com/example');assert.equal((await filesContext.exports.POST(new Request('http://test/api/files',{method:'POST',body:link}))).status,200);
@@ -191,3 +192,9 @@ console.log('PASS: invited-email gates on all data, denied strangers, admin-only
 
 console.log('PASS: profile setup, task validation, stale-edit protection, task history, morning/evening attendance, time-off clock-in protection, daily updates, file uploads/downloads, safe links, and authentication.');
 
+
+const prepareBeforeFailure=db.prepare;let failReads=1;db.prepare=query=>{const stmt=prepareBeforeFailure(query);if(query==="SELECT * FROM records WHERE kind='member'"){const all=stmt.all;stmt.all=async()=>{if(failReads-->0)throw Error('Temporary D1 read failure');return all();};}return stmt;};
+assert.equal((await GET()).status,200,'transient identity reads recover without signing the user out');
+failReads=10;const unavailable=await GET();assert.equal(unavailable.status,503);assert.match((await unavailable.json()).error,/reconnecting/,'failed refreshes always return structured JSON');db.prepare=prepareBeforeFailure;
+assert.equal((await GET()).status,200,'a later refresh recovers');
+console.log('PASS: transient identity reads retry, unavailable refreshes return JSON, and recovery preserves access.');

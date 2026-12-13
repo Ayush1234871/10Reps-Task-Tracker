@@ -1,3 +1,4 @@
+import {emailFingerprint} from '../../member-access';
 import {env} from 'cloudflare:workers';
 import {workspaceAccess,denied,sameOrigin} from '../../access';
 export async function GET(req:Request){
@@ -21,9 +22,9 @@ export async function POST(req:Request){
   // A file and a link are separate deliverables, even when submitted together.
   const items=[...(file?[{file,name:file.name,url:null,size:file.size}]:[]),...(url?[{file:null,name:String(form.get('name')||url).slice(0,200),url,size:0}]:[])];
   for(const item of items){
-   const id=crypto.randomUUID(),data={task,name:item.name,url:item.url,size:item.size,actor:user.email};
+   const id=crypto.randomUUID(),data={task,name:item.name,url:item.url,size:item.size,actor:user.email,actorMember:access.member?.id||null};
    if(item.file)await env.BUCKET!.put(id,await item.file.arrayBuffer());
-   await env.DB!.prepare("INSERT INTO records(id,kind,data,version,updated) VALUES(?,'file',?,1,?)").bind(id,JSON.stringify(data),new Date().toISOString()).run();saved.push(id);
+   try{const r=await env.DB!.prepare("INSERT INTO records(id,kind,data,version,updated) SELECT ?,'file',?,1,? WHERE NOT EXISTS(SELECT 1 FROM removed_emails WHERE email_hash=?)").bind(id,JSON.stringify(data),new Date().toISOString(),await emailFingerprint(user.email)).run();if(!r.meta.changes)throw Error('Access removed');saved.push(id);}catch(e){if(item.file){await env.DB!.prepare('INSERT OR IGNORE INTO storage_deletions(object_key) VALUES(?)').bind(id).run();try{await env.BUCKET!.delete(id);await env.DB!.prepare('DELETE FROM storage_deletions WHERE object_key=?').bind(id).run();}catch{}}throw e;}
   }
   return Response.json({ok:true,ids:saved});
  }catch(e){console.error(e);return Response.json({error:'Upload failed. Please try again.'},{status:500});}

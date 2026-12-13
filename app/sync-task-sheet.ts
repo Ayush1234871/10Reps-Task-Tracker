@@ -11,7 +11,8 @@ export async function syncTaskSheet(dryRun=false){
  for(const task of snapshot.tasks){
   const old=rows.find((r:any)=>r.kind==='task'&&r.id===task.id),base=baseline.tasks.find(t=>t.id===task.id);
   if(old?.data.deletedTaskId){skipped.push(task.id);continue;}
-  const member=task.member||rows.find((r:any)=>r.kind==='member'&&r.data.name?.trim().toLowerCase()===task.sourceOwner?.trim().toLowerCase())?.id||null;
+  const requested=task.member||rows.find((r:any)=>r.kind==='member'&&r.data.name?.trim().toLowerCase()===task.sourceOwner?.trim().toLowerCase())?.id||null;
+  const member=rows.some((r:any)=>r.kind==='member'&&r.id===requested)?requested:null;
   const data={...(old?.data||{}),...task,member,sourceKey:task.id,sourceRevision:snapshot.revision,sourceSyncedAt:now,
    // Keep deliberate edits to the title/brief, but retain the latest source alongside them.
    title:old&&base&&old.data.title!==base.title?old.data.title:task.title,
