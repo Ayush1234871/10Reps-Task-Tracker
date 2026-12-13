@@ -16,3 +16,5 @@
 @media(min-width:1650px){.planner-day{min-height:124px}}
 @media(max-width:700px){.planner-controls>.planner-person{flex:1 0 100%}.planner-controls>.segmented{flex:1;margin-left:0;justify-content:center}.planner-controls>.secondary{flex:1}.planner-period{display:grid;grid-template-columns:auto minmax(0,1fr) auto;width:100%;gap:8px}.planner-period h2{font-size:19px;line-height:1.35}.planner-period .planner-today{margin-left:0}.planner-day,.planner-week .planner-day{min-height:70px}.directory-heading{flex-wrap:wrap}.directory-actions .secondary,.directory-actions .primary{font-size:13px;padding:10px 12px}.directory-actions{gap:8px}.directory-role{font-size:14px}}
 @media(max-width:540px){.page-heading h1{font-size:34px;letter-spacing:-1.9px}.page-heading{gap:12px}.page-heading .primary{padding:10px 12px;min-height:42px;font-size:13px}.planner-period h2{font-size:18px}}
+
+.overview-team-heading h2>span{display:block;font-size:12px;margin:7px 0 0;line-height:1.5;font-weight:400;letter-spacing:0;color:#96ad80}

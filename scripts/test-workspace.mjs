@@ -28,7 +28,7 @@ assert.equal((await post({kind:'task',data:{...task,member:'unknown'}})).status,
 assert.equal((await post({kind:'task',id:saved.id,version:1,data:{...task,status:'In progress'}})).ok,true);
 assert.equal((await post({kind:'task',id:saved.id,version:1,data:{...task,status:'Completed'}})).status,409);
 assert.equal((await post({kind:'task',id:saved.id,version:2,data:{...task,status:'Completed'}})).ok,true);
-assert.equal((await post({action:'clock',period:'Morning'})).ok,true);
+const clockAck=await post({action:'clock',period:'Morning'});assert.equal(clockAck.ok,true);assert.equal(clockAck.session.kind,'session');assert.equal(clockAck.session.data.member,'ayush');assert.equal(clockAck.session.data.end,null);assert.equal(clockAck.session.version,1);assert.ok(Number.isFinite(Date.parse(clockAck.serverNow)),'clock-in acknowledges the stored session and server time');
 assert.equal((await post({action:'clock',period:'Evening'})).status,409);
 const beforeClose=(await (await GET()).json()).records.find(r=>r.kind==='session'&&!r.data.end);
 // Simulate eight hours without a tab, then a completely fresh server module.
@@ -36,6 +36,7 @@ elapsed=8*3600000;const reopened={...context,exports:{}};vm.runInNewContext(code
 const afterReopen=(await (await reopened.exports.GET()).json()).records.find(r=>r.kind==='session'&&!r.data.end);
 assert.equal(afterReopen.id,beforeClose.id);assert.equal(afterReopen.data.start,beforeClose.data.start);
 const clockOut=await reopened.exports.POST(new Request('http://test/api/workspace',{method:'POST',body:JSON.stringify({action:'clock',stop:true})}));assert.equal(clockOut.status,200);
+const clockOutAck=await clockOut.json();assert.equal(clockOutAck.session.id,clockAck.session.id);assert.equal(clockOutAck.session.version,2);assert.ok(clockOutAck.session.data.end,'clock-out returns the saved end immediately');assert.ok(Number.isFinite(Date.parse(clockOutAck.serverNow)));
 const finished=(await (await GET()).json()).records.find(r=>r.id===beforeClose.id);
 assert.ok((Date.parse(finished.data.end)-Date.parse(finished.data.start))/3600000>=8);
 assert.equal((await post({action:'clock',period:'Evening'})).ok,true);

@@ -27,3 +27,7 @@ export function formatDuration(milliseconds:number){
  const seconds=Math.max(0,Math.floor(milliseconds/1000));
  return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
 }
+export function summarizeMemberToday(sessions:WorkSession[],member:string|undefined,now=Date.now()){
+ const day=workdayAt(now),own=member?sessions.filter(s=>s.data.member===member):[];
+ return {day,active:own.find(s=>isSessionActive(s,now)),milliseconds:dailyMilliseconds(own,day,now),eveningMilliseconds:dailyMilliseconds(own.filter(s=>s.data.period==='Evening'),day,now)};
+}
