@@ -27,7 +27,8 @@ npm run dev -- --port 5174
 
 - Assigned and unassigned tasks, statuses, priorities, dates, deletion, and undo.
 - Deliverable uploads (up to 20 MB each) and links saved against tasks.
-- Persistent clock-in/clock-out sessions and daily totals in IST.
+- Persistent clock-in/clock-out sessions and daily totals in IST, with exact clock times including seconds.
+- Separate morning and evening progress bars, with a combined daily total that keeps adding up. Ayush and Faisal use a seven-hour morning plus one-hour evening target.
 - Team work-hours cards, calendar filters, leave, and week offs.
 - Automatic team emails for scheduled leave/week offs, date changes, and cancellations; separate settings and delivery logs.
 - Pure black backgrounds, stronger charcoal cards, and bright lime accents across desktop and mobile.

@@ -1,4 +1,4 @@
-export type WorkSession={data:{start:string;end?:string|null;period?:string;member?:string}};
+export type WorkSession={data:{start:string;end?:string|null;period?:string;member?:string;autoClockOut?:boolean}};
 export function workdayAt(now=Date.now()){
  return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));
 }
@@ -27,7 +27,22 @@ export function formatDuration(milliseconds:number){
  const seconds=Math.max(0,Math.floor(milliseconds/1000));
  return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
 }
+export function summarizeMemberDay(sessions:WorkSession[],member:string|undefined,day:string,now=Date.now()){
+ const own=member?sessions.filter(s=>s.data.member===member):[],today=own.filter(s=>sessionOverlapsDay(s,day,now));
+ const milliseconds=dailyMilliseconds(own,day,now),eveningMilliseconds=dailyMilliseconds(own.filter(s=>s.data.period==='Evening'),day,now);
+ return {day,active:today.find(s=>isSessionActive(s,now)),latestSession:[...today].sort((a,b)=>Date.parse(b.data.start)-Date.parse(a.data.start))[0],milliseconds,morningMilliseconds:milliseconds-eveningMilliseconds,eveningMilliseconds};
+}
 export function summarizeMemberToday(sessions:WorkSession[],member:string|undefined,now=Date.now()){
- const day=workdayAt(now),own=member?sessions.filter(s=>s.data.member===member):[];
- return {day,active:own.find(s=>isSessionActive(s,now)),milliseconds:dailyMilliseconds(own,day,now),eveningMilliseconds:dailyMilliseconds(own.filter(s=>s.data.period==='Evening'),day,now)};
+ return summarizeMemberDay(sessions,member,workdayAt(now),now);
+}
+export function workTargets(profile:any={}){
+ const daily=Number(profile.dailyHours),evening=Number(profile.eveningHours??1),totalHours=Number.isFinite(daily)&&daily>0?daily:8.5;
+ const eveningHours=Number.isFinite(evening)?Math.max(0,Math.min(totalHours,evening)):1;
+ return {totalHours,morningHours:totalHours-eveningHours,eveningHours};
+}
+export function formatClockTime(value?:string|null){
+ return value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}):'—';
+}
+export function formatClockTimestamp(value?:string|null){
+ return value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true})+' IST':'—';
 }

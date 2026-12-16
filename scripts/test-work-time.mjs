@@ -46,3 +46,19 @@ live=summarizeMemberToday([stopped,endedEvening,otherPerson],'ayush',Date.parse(
 live=summarizeMemberToday([stopped,evening,otherPerson],'ayush',Date.parse('2026-12-13T18:30:00Z'));assert.equal(live.day,'2026-12-14');assert.equal(live.active,undefined);assert.equal(live.milliseconds,0,'live summaries reset at IST midnight rather than following a selected calendar date');
 assert.equal(summarizeMemberToday([stopped,evening],undefined,Date.parse('2026-12-13T14:00:00Z')).milliseconds,0,'a missing profile cannot inherit another member’s timer');
 console.log('PASS: shared current-day clock state for the main timer, glance cards and Team profiles, per-member isolation, saved totals, evening hours, and midnight reset.');
+
+const {workTargets,formatClockTime,formatClockTimestamp,summarizeMemberDay}=module.exports;
+const morningShift={data:{member:'ayush',period:'Morning',start:'2026-12-16T06:00:12+05:30',end:'2026-12-16T13:00:12+05:30'}};
+const eveningShift={data:{member:'ayush',period:'Evening',start:'2026-12-16T18:00:34+05:30',end:'2026-12-16T18:45:34+05:30'}};
+let split=summarizeMemberToday([morningShift,eveningShift],'ayush',at('2026-12-16T20:00:00'));
+assert.equal(formatDuration(split.morningMilliseconds),'07:00:00');assert.equal(formatDuration(split.eveningMilliseconds),'00:45:00');assert.equal(formatDuration(split.milliseconds),'07:45:00');assert.equal(split.latestSession,eveningShift);
+assert.equal(formatClockTime(morningShift.data.start),'06:00:12 am');assert.equal(formatClockTime(morningShift.data.end),'01:00:12 pm');assert.match(formatClockTimestamp(eveningShift.data.start),/16 Dec 2026, 06:00:34 pm IST/);
+assert.deepEqual(JSON.parse(JSON.stringify(workTargets({dailyHours:8,eveningHours:1}))),{totalHours:8,morningHours:7,eveningHours:1});
+assert.deepEqual(JSON.parse(JSON.stringify(workTargets({dailyHours:8.5}))),{totalHours:8.5,morningHours:7.5,eveningHours:1});
+assert.equal(workTargets({dailyHours:8,eveningHours:0}).eveningHours,0);
+const liveEvening={data:{...eveningShift.data,end:null}};split=summarizeMemberToday([morningShift,liveEvening],'ayush',at('2026-12-16T19:00:34'));assert.equal(formatDuration(split.milliseconds),'08:00:00');assert.equal(formatDuration(split.morningMilliseconds),'07:00:00');assert.equal(formatDuration(split.eveningMilliseconds),'01:00:00');assert.equal(split.active,liveEvening);
+const frozenEvening={data:{...eveningShift.data,end:'2026-12-16T19:00:34+05:30'}};
+assert.equal(formatDuration(summarizeMemberToday([morningShift,frozenEvening],'ayush',at('2026-12-16T23:00:00')).milliseconds),'08:00:00');
+const nextDay=summarizeMemberToday([morningShift,liveEvening],'ayush',at('2026-12-17T00:00:00'));assert.equal(nextDay.milliseconds,0);assert.equal(nextDay.morningMilliseconds,0);assert.equal(nextDay.eveningMilliseconds,0);assert.equal(nextDay.latestSession,undefined);
+assert.equal(formatDuration(summarizeMemberDay([morningShift,frozenEvening],'ayush','2026-12-16',at('2026-12-17T10:00:00')).milliseconds),'08:00:00');
+console.log('PASS: second-precision IST timestamps, separate morning/evening counters, cumulative total, seven-plus-one-hour targets, saved clock-out times, historical attendance, and midnight reset.');
