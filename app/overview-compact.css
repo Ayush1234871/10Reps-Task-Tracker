@@ -1,0 +1,17 @@
+.app .overview-start{display:block;margin-bottom:26px}
+.overview-start .stats{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 20px;align-items:stretch;align-content:start}
+.overview-start .stats .stat{padding:15px 17px;min-height:0;border-radius:12px}
+.overview-start .stats .stat>div{font-size:14px;line-height:1.4;min-height:0;display:block}
+.overview-start .stats .stat-icon{display:none}
+.overview-start .stats .stat strong{font-size:30px;line-height:1.15;letter-spacing:-.8px;margin:8px 0 4px}
+.overview-start .stats .stat small{font-size:12px;line-height:1.5}
+.overview-start .overview-clock{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 32px;align-items:start;padding:0 24px 22px}
+.overview-start .overview-clock .panel-heading{grid-column:1/-1;padding:18px 0 15px;margin:0 0 18px;border-bottom:1px solid #40552c}
+.workday-main,.workday-details{min-width:0}
+.overview-start .overview-clock .clock-face{font-size:38px;margin:0 0 18px}
+.overview-start .overview-clock .clock-face>span{font-size:13px;line-height:1.5;letter-spacing:0}
+.overview-start .overview-clock .session-timestamps{margin:0 0 16px}
+.overview-start .overview-clock .work-progress{margin:0}
+.overview-start .overview-clock .work-goal-summary{text-align:left;margin-bottom:0}
+.workday-main>.text-button{display:block;margin:12px auto 0}
+@media(max-width:720px){.overview-start .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.overview-start .stats .stat{padding:13px 14px}.overview-start .stats .stat strong{font-size:28px}.overview-start .overview-clock{display:block;padding:0 18px 20px}.overview-start .overview-clock .panel-heading{margin-bottom:17px}.overview-start .overview-clock .clock-face{font-size:36px}.workday-details{margin-top:20px}.overview-start .overview-clock .timer-help{margin-top:12px}}

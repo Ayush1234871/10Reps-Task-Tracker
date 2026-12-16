@@ -1,4 +1,5 @@
 import {applyWorkTargetUpdate} from '../../work-target-update';
+import {clockAction} from '../../clock-actions';
 import {emailFingerprint} from '../../member-access';
 import {closeExpiredSessions} from '../../session-maintenance';
 import {isFinished,TASK_STATUSES} from '../../task-status';
@@ -27,11 +28,7 @@ export async function POST(req:Request){
  }
  if(b.action==='clock'){
   if(!me)return json({error:'Create your team profile first.'},400);
-  const active=all.find(r=>r.kind==='session'&&r.data.member===me.id&&!r.data.end);
-  if(b.stop){if(!active)return json({error:'No active session.'},409);const r=await db.prepare('UPDATE records SET data=?,version=version+1,updated=? WHERE id=? AND version=?').bind(JSON.stringify({...active.data,end:now}),now,active.id,active.version).run();return r.meta.changes?json({ok:true,session:{...active,data:{...active.data,end:now},version:active.version+1,updated:now},serverNow:new Date().toISOString(),message:'Clocked out. Today’s total is saved.'}):json({error:'Session changed. Refresh and try again.'},409);}
-  const today=day();if(all.some(r=>r.kind==='leave'&&r.data.member===me.id&&r.data.start<=today&&r.data.end>=today))return json({error:'You have time off today. Edit the calendar before clocking in.'},409);
-  const sessionId=crypto.randomUUID(),data={member:me.id,start:now,end:null,date:today,period:b.period==='Evening'?'Evening':'Morning'};
-  const r=await db.prepare("INSERT INTO records(id,kind,data,version,updated) SELECT ?, 'session', ?, 1, ? WHERE NOT EXISTS(SELECT 1 FROM records WHERE kind='session' AND json_extract(data,'$.member')=? AND json_extract(data,'$.end') IS NULL)").bind(sessionId,JSON.stringify(data),now,me.id).run();return r.meta.changes?json({ok:true,session:{id:sessionId,kind:'session',data,version:1,updated:now},serverNow:new Date().toISOString(),message:'Clocked in. Your timer is running.'}):json({error:'End your active session first.'},409);
+  return await clockAction(db,all,me.id,b,now);
  }
  if(b.action==='delete-task'){
   const task=all.find(r=>r.id===b.id&&r.kind==='task'&&!r.data.deletedTaskId);if(!task)return json({error:'Task not found.'},404);

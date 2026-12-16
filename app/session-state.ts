@@ -5,3 +5,6 @@ export function mergeSessionUpdate(rows:SessionRow[],session:SessionRow){
  if(existing&&existing.version>session.version)return rows;
  return [session,...rows.filter(r=>r.id!==session.id)];
 }
+export function mergeSessionUpdates(rows:SessionRow[],sessions:SessionRow[]){
+ return sessions.reduce(mergeSessionUpdate,rows);
+}

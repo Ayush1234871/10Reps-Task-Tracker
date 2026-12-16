@@ -19,9 +19,22 @@ export function sessionOverlapsDay(session:WorkSession,day:string,now=Date.now()
  const bounds=dayBounds(day),start=Date.parse(session.data.start),end=sessionEndAt(session,now);
  return start<bounds.end&&(end>bounds.start||(end===bounds.start&&isSessionActive(session,now)));
 }
-export function dailyMilliseconds(sessions:WorkSession[],day:string,now=Date.now()){
+export function elapsedMilliseconds(sessions:WorkSession[],day:string,now=Date.now()){
  const bounds=dayBounds(day);
  return sessions.reduce((total,s)=>{const start=Date.parse(s.data.start),end=sessionEndAt(s,now);return total+(Number.isFinite(start)&&Number.isFinite(end)?Math.max(0,Math.min(end,bounds.end)-Math.max(start,bounds.start)):0);},0);
+}
+export function isBreakSession(session?:WorkSession){return session?.data.period==='Break';}
+export function dailyMilliseconds(sessions:WorkSession[],day:string,now=Date.now()){
+ return elapsedMilliseconds(sessions.filter(s=>!isBreakSession(s)),day,now);
+}
+export function dailyBreakMilliseconds(sessions:WorkSession[],day:string,now=Date.now()){
+ return elapsedMilliseconds(sessions.filter(isBreakSession),day,now);
+}
+export function canStartMorningBreak(sessions:WorkSession[],member:string|undefined,now=Date.now()){
+ if(!member)return false;
+ const today=sessions.filter(s=>s.data.member===member&&sessionOverlapsDay(s,workdayAt(now),now));
+ const active=today.find(s=>isSessionActive(s,now)),latest=[...today].sort((a,b)=>Date.parse(b.data.start)-Date.parse(a.data.start))[0];
+ return active?!isBreakSession(active)&&active.data.period!=='Evening':!!latest&&latest.data.period!=='Evening'&&today.some(s=>!isBreakSession(s)&&s.data.period!=='Evening');
 }
 export function formatDuration(milliseconds:number){
  const seconds=Math.max(0,Math.floor(milliseconds/1000));
@@ -30,7 +43,7 @@ export function formatDuration(milliseconds:number){
 export function summarizeMemberDay(sessions:WorkSession[],member:string|undefined,day:string,now=Date.now()){
  const own=member?sessions.filter(s=>s.data.member===member):[],today=own.filter(s=>sessionOverlapsDay(s,day,now));
  const milliseconds=dailyMilliseconds(own,day,now),eveningMilliseconds=dailyMilliseconds(own.filter(s=>s.data.period==='Evening'),day,now);
- return {day,active:today.find(s=>isSessionActive(s,now)),latestSession:[...today].sort((a,b)=>Date.parse(b.data.start)-Date.parse(a.data.start))[0],milliseconds,morningMilliseconds:milliseconds-eveningMilliseconds,eveningMilliseconds};
+ return {day,active:today.find(s=>isSessionActive(s,now)),latestSession:[...today].sort((a,b)=>Date.parse(b.data.start)-Date.parse(a.data.start))[0],milliseconds,morningMilliseconds:milliseconds-eveningMilliseconds,eveningMilliseconds,breakMilliseconds:dailyBreakMilliseconds(own,day,now)};
 }
 export function summarizeMemberToday(sessions:WorkSession[],member:string|undefined,now=Date.now()){
  return summarizeMemberDay(sessions,member,workdayAt(now),now);

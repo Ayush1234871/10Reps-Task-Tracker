@@ -62,3 +62,25 @@ assert.equal(formatDuration(summarizeMemberToday([morningShift,frozenEvening],'a
 const nextDay=summarizeMemberToday([morningShift,liveEvening],'ayush',at('2026-12-17T00:00:00'));assert.equal(nextDay.milliseconds,0);assert.equal(nextDay.morningMilliseconds,0);assert.equal(nextDay.eveningMilliseconds,0);assert.equal(nextDay.latestSession,undefined);
 assert.equal(formatDuration(summarizeMemberDay([morningShift,frozenEvening],'ayush','2026-12-16',at('2026-12-17T10:00:00')).milliseconds),'08:00:00');
 console.log('PASS: second-precision IST timestamps, separate morning/evening counters, cumulative total, seven-plus-one-hour targets, saved clock-out times, historical attendance, and midnight reset.');
+
+const {elapsedMilliseconds,dailyBreakMilliseconds,canStartMorningBreak}=module.exports;
+const firstMorning={data:{member:'ayush',period:'Morning',start:'2026-12-16T06:00:00+05:30',end:'2026-12-16T09:00:00+05:30'}};
+const morningBreak={data:{member:'ayush',period:'Break',start:'2026-12-16T09:00:00+05:30',end:null}};
+const whileAway=at('2026-12-16T09:30:00');
+split=summarizeMemberToday([firstMorning,morningBreak],'ayush',whileAway);
+assert.equal(split.active,morningBreak);assert.equal(formatDuration(split.milliseconds),'03:00:00');assert.equal(formatDuration(split.morningMilliseconds),'03:00:00');assert.equal(split.eveningMilliseconds,0);assert.equal(formatDuration(split.breakMilliseconds),'00:30:00');
+assert.equal(formatDuration(elapsedMilliseconds([morningBreak],'2026-12-16',whileAway)),'00:30:00','the session log keeps the real break duration');
+assert.equal(formatDuration(dailyMilliseconds([firstMorning,morningBreak],'2026-12-16',at('2026-12-16T09:45:00'))),'03:00:00','work stays frozen even if the break runs past 30 minutes');
+assert.equal(formatDuration(dailyBreakMilliseconds([morningBreak],'2026-12-16',at('2026-12-16T09:45:00'))),'00:45:00','break overtime remains a break');
+const endedBreak={data:{...morningBreak.data,end:'2026-12-16T09:30:00+05:30'}},resumedMorning={data:{member:'ayush',period:'Morning',start:'2026-12-16T09:30:00+05:30',end:'2026-12-16T13:30:00+05:30'}};
+split=summarizeMemberToday([firstMorning,endedBreak,resumedMorning,eveningShift],'ayush',at('2026-12-16T20:00:00'));
+assert.equal(formatDuration(split.morningMilliseconds),'07:00:00');assert.equal(formatDuration(split.eveningMilliseconds),'00:45:00');assert.equal(formatDuration(split.milliseconds),'07:45:00');assert.equal(formatDuration(split.breakMilliseconds),'00:30:00');
+assert.equal(canStartMorningBreak([],undefined,whileAway),false);assert.equal(canStartMorningBreak([], 'ayush',whileAway),false);
+assert.equal(canStartMorningBreak([firstMorning],'ayush',whileAway),true);assert.equal(canStartMorningBreak([firstMorning,morningBreak],'ayush',whileAway),false);
+assert.equal(canStartMorningBreak([firstMorning,eveningShift],'ayush',at('2026-12-16T20:00:00')),false,'breaks cannot start after switching to evening work');
+assert.equal(canStartMorningBreak([firstMorning],'faisal',whileAway),false);
+const midnightBreak={data:{member:'ayush',period:'Break',start:'2026-12-16T23:50:00+05:30',end:null}};
+assert.equal(formatDuration(dailyBreakMilliseconds([midnightBreak],'2026-12-16',at('2026-12-17T06:00:00'))),'00:10:00');
+assert.equal(summarizeMemberToday([midnightBreak],'ayush',at('2026-12-17T00:00:00')).breakMilliseconds,0);
+assert.equal(summarizeMemberToday([midnightBreak],'ayush',at('2026-12-17T00:00:00')).milliseconds,0);
+console.log('PASS: morning-only breaks, 30-minute live break counter, separate break overtime, frozen work totals, morning resumption, exact session-log durations, per-person isolation, and midnight break reset.');
