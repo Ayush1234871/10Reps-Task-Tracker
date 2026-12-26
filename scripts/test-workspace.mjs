@@ -15,7 +15,8 @@ const source=readFileSync('app/api/workspace/route.ts','utf8');
 const identityModule={exports:{}};vm.runInNewContext(ts.transpileModule(readFileSync('app/team-identity.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,identityModule);
 const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 let elapsed=0;const serverStart=Date.parse('2026-12-11T00:30:00Z');class ServerDate extends Date{constructor(value){super(arguments.length?value:serverStart+elapsed);}static now(){return serverStart+elapsed;}}
-const context={exports:{},require(id){if(id==='next/headers')return {headers:async()=>sessionHeaders};if(id==='cloudflare:workers')return {env:{DB:db,TRUST_SITES_IDENTITY:'true'}};if(id.endsWith('team-identity'))return identityModule.exports;if(id.endsWith('member-access'))return loadModule('app/member-access.ts');if(id.endsWith('access'))return loadModule('app/access.ts');if(id.endsWith('account-auth'))return loadModule('app/account-auth.ts');if(id.endsWith('clock-actions'))return loadModule('app/clock-actions.ts');if(id.endsWith('session-maintenance'))return loadModule('app/session-maintenance.ts');if(id.endsWith('task-status'))return loadModule('app/task-status.ts');if(id.endsWith('time-off-notifications'))return loadModule('app/time-off-notifications.ts');if(id.endsWith('work-target-update'))return loadModule('app/work-target-update.ts');if(id.endsWith('mail'))return loadModule('app/mail.ts');if(id.includes('chatgpt-auth'))return {getChatGPTUser:async()=>user};throw Error(id);},setTimeout,Response,Request,Headers,URL,TextEncoder,AbortSignal,fetch,console,crypto,Intl,Date:ServerDate};
+const testEnv={DB:db,TRUST_SITES_IDENTITY:'true'};
+const context={exports:{},require(id){if(id==='next/headers')return {headers:async()=>sessionHeaders};if(id==='cloudflare:workers')return {env:testEnv};if(id.endsWith('team-identity'))return identityModule.exports;if(id.endsWith('member-access'))return loadModule('app/member-access.ts');if(id.endsWith('access'))return loadModule('app/access.ts');if(id.endsWith('account-auth'))return loadModule('app/account-auth.ts');if(id.endsWith('clock-actions'))return loadModule('app/clock-actions.ts');if(id.endsWith('session-maintenance'))return loadModule('app/session-maintenance.ts');if(id.endsWith('task-status'))return loadModule('app/task-status.ts');if(id.endsWith('time-off-notifications'))return loadModule('app/time-off-notifications.ts');if(id.endsWith('work-target-update'))return loadModule('app/work-target-update.ts');if(id.endsWith('mail'))return loadModule('app/mail.ts');if(id.includes('chatgpt-auth'))return {getChatGPTUser:async()=>user};throw Error(id);},setTimeout,Response,Request,Headers,URL,TextEncoder,AbortSignal,fetch,console,crypto,Intl,Date:ServerDate};
 const moduleCache=new Map();
 function loadModule(file){file=resolve(file);if(moduleCache.has(file))return moduleCache.get(file).exports;const mod={exports:{}};moduleCache.set(file,mod);const scoped={...context,exports:mod.exports,require(id){if(id==='next/headers'||id==='cloudflare:workers'||id.includes('chatgpt-auth')||id.endsWith('team-identity'))return context.require(id);const target=resolve(dirname(file),id);if(target.endsWith('.json'))return {default:JSON.parse(readFileSync(target,'utf8'))};return loadModule(target+'.ts');}};vm.runInNewContext(ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,scoped);return mod.exports;}
 vm.runInNewContext(code,context);const {GET,POST}=context.exports;
@@ -198,3 +199,29 @@ assert.equal((await GET()).status,200,'transient identity reads recover without 
 failReads=10;const unavailable=await GET();assert.equal(unavailable.status,503);assert.match((await unavailable.json()).error,/reconnecting/,'failed refreshes always return structured JSON');db.prepare=prepareBeforeFailure;
 assert.equal((await GET()).status,200,'a later refresh recovers');
 console.log('PASS: transient identity reads retry, unavailable refreshes return JSON, and recovery preserves access.');
+
+// Hosted reset shares the private admin passkey; no production reset is performed.
+testEnv.ADMIN_LOGIN_PASSKEY='qa-private-admin-passkey';
+user={userId:'ritvik-test',email:'ritvik@example.com'};
+let sharedReset=await (await GET()).json();assert.equal(sharedReset.resetUsesAdminPasskey,true);assert.equal(sharedReset.resetKeyConfigured,true);
+const unchangedReset=await (await GET(new Request('http://test/api/workspace?revision='+encodeURIComponent(sharedReset.revision)))).json();assert.equal(unchangedReset.unchanged,true);assert.equal(unchangedReset.resetUsesAdminPasskey,true);assert.equal(unchangedReset.resetKeyConfigured,true);
+assert.equal(JSON.stringify(sharedReset).includes(testEnv.ADMIN_LOGIN_PASSKEY),false,'the private passkey never reaches workspace responses');
+const intact=()=>sql.prepare("SELECT * FROM records WHERE kind NOT IN ('reset','update') ORDER BY id").all();
+const intactBefore=intact();const archivesBefore=sql.prepare("SELECT COUNT(*) AS n FROM records WHERE kind='reset'").get().n;
+assert.equal((await manage({action:'reset',confirmation:'RESET ALL DATA',teamKey})).status,403,'the old independent reset key no longer works');
+assert.equal((await manage({action:'set-reset-key',newKey:teamKey,confirmKey:teamKey,currentKey:teamKey})).status,409,'operators cannot silently split the reset key from the admin passkey');
+assert.equal((await manage({action:'reset',confirmation:'wrong',teamKey:testEnv.ADMIN_LOGIN_PASSKEY})).status,400);
+user={userId:'faisal-alternate',email:'faisal.alternate@example.com'};
+assert.equal((await manage({action:'reset',confirmation:'RESET ALL DATA',teamKey:testEnv.ADMIN_LOGIN_PASSKEY})).status,403,'knowing the passkey does not grant reset permissions');
+assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM records WHERE kind='reset'").get().n,archivesBefore,'failed attempts never reset reports or activity');
+user={userId:'ayush-test',email:'ayush@example.com'};
+assert.equal((await manage({action:'reset',confirmation:'RESET ALL DATA',teamKey:testEnv.ADMIN_LOGIN_PASSKEY})).ok,true,'Ayush retains reset permission with the shared admin passkey');
+assert.deepEqual(intact(),intactBefore,'shared-key reset preserves tasks, files, time sessions, members, calendar, configs, and history byte-for-byte');
+user={userId:'ritvik-test',email:'ritvik@example.com'};
+assert.equal((await manage({action:'reset',confirmation:'RESET ALL DATA',teamKey:testEnv.ADMIN_LOGIN_PASSKEY})).ok,true,'Ritvik retains reset permission');
+testEnv.ADMIN_LOGIN_PASSKEY='qa-rotated-admin-passkey';
+assert.equal((await manage({action:'reset',confirmation:'RESET ALL DATA',teamKey:'qa-private-admin-passkey'})).status,403);
+assert.equal((await manage({action:'reset',confirmation:'RESET ALL DATA',teamKey:testEnv.ADMIN_LOGIN_PASSKEY})).ok,true,'reset follows future admin passkey changes automatically');
+assert.deepEqual(intact(),intactBefore);
+delete testEnv.ADMIN_LOGIN_PASSKEY;
+console.log('PASS: reset uses the private admin login passkey, hides the secret, preserves operator permissions and reset scope, rejects old/wrong keys and mismatched confirmation, disallows separate-key changes, and follows passkey rotation.');

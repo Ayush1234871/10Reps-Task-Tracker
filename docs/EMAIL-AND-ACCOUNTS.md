@@ -79,3 +79,5 @@ The scheduler must be configured in addition to the email provider. Completing t
 ## Dedicated mentor admin sign-in
 
 For the existing authorized mentor, configure `ADMIN_LOGIN_EMAIL` and `ADMIN_LOGIN_PASSKEY` as private server environment settings. The email must already be an authorized admin email in `app/access.ts` with an existing team profile. Select Admin and enter only the email and admin passkey; no separate signup is needed. The first successful sign-in reuses the existing profile and stores only a salted password hash in the account database. Keep the passkey out of source, GitHub, and browser code. Team member authentication is unchanged.
+
+When `ADMIN_LOGIN_PASSKEY` is configured, authorized reset operators use that same passkey plus `RESET ALL DATA`. The separate reset-key setup is hidden and disabled. Reset still affects only daily reports and recent activity; tasks, files, attendance, calendars, team profiles, and account credentials remain intact. Without that private setting, the existing independently configured team reset key continues to work.

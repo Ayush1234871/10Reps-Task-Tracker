@@ -5,6 +5,7 @@ import {emailFingerprint} from '../../member-access';
 import {sendEmail,mailConfigured} from '../../mail';
 import {matchesMember} from '../../team-identity';
 import {makeResetKey,matchesResetKey} from '../../reset-key';
+import {constantEqual} from '../../account-auth';
 const reply=(value:any,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store'}});
 export async function POST(req:Request){
  const access=await workspaceAccess();if(!access.allowed)return denied(access);
@@ -31,6 +32,7 @@ export async function POST(req:Request){
  }
  if(b.action==='set-reset-key'){
   if(!access.canReset)return reply({error:'Only Ritvik, Ayush, and the workspace owner can configure the team reset key.'},403);
+  if(env.ADMIN_LOGIN_PASSKEY)return reply({error:'Workspace reset uses the admin login passkey. A separate reset key cannot be set.'},409);
   const key=String(b.newKey||'');if(key.length<8||key.length>128||key!==b.confirmKey)return reply({error:'Use a team reset key of 8–128 characters and enter it twice.'},400);
   const old=await db.prepare("SELECT * FROM records WHERE id='config:reset-key' AND kind='config'").first<any>();
   if(old&&!await matchesResetKey(String(b.currentKey||''),JSON.parse(old.data)))return reply({error:'Enter the current team reset key to replace it.'},403);
@@ -41,9 +43,14 @@ export async function POST(req:Request){
  if(b.action==='reset'){
   if(!access.canReset)return reply({error:'Only Ritvik, Ayush, and the workspace owner can reset work data.'},403);
   if(b.confirmation!=='RESET ALL DATA')return reply({error:'Type RESET ALL DATA to confirm.'},400);
-  const key=await db.prepare("SELECT data FROM records WHERE id='config:reset-key' AND kind='config'").first<any>();
-  if(!key)return reply({error:'Set a team reset key before resetting the workspace.'},400);
-  if(!await matchesResetKey(String(b.teamKey||''),JSON.parse(key.data)))return reply({error:'The team reset key is incorrect.'},403);
+  const suppliedKey=typeof b.teamKey==='string'?b.teamKey:'';
+  if(env.ADMIN_LOGIN_PASSKEY){
+   if(suppliedKey.length>128||!constantEqual(suppliedKey,env.ADMIN_LOGIN_PASSKEY))return reply({error:'The admin passkey is incorrect.'},403);
+  }else{
+   const key=await db.prepare("SELECT data FROM records WHERE id='config:reset-key' AND kind='config'").first<any>();
+   if(!key)return reply({error:'Set a team reset key before resetting the workspace.'},400);
+   if(!await matchesResetKey(suppliedKey,JSON.parse(key.data)))return reply({error:'The team reset key is incorrect.'},403);
+  }
   const id='reset:'+crypto.randomUUID();
   const results=await db.batch([
    db.prepare("UPDATE records SET data=json_set(data,'$.resetId',?),version=version+1,updated=? WHERE kind='update' AND json_extract(data,'$.resetId') IS NULL").bind(id,now),
