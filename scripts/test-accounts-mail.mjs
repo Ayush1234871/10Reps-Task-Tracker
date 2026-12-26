@@ -37,3 +37,25 @@ failMail=true;const retry=await post({kind:'task',data:{title:'Retry task',membe
 const foreign=await auth.POST(new Request('http://127.0.0.1/api/account',{method:'POST',headers:{Origin:'https://foreign.example.com'},body:JSON.stringify({action:'logout'})}));assert.equal(foreign.status,403);
 for(let i=0;i<16;i++)r=await call({action:'login',email:'rate-limited@example.com',password:'bad'});assert.equal(r.status,429);
 console.log('PASS: open member signup, email verification, protected admin signup, profile creation, hashed passwords, session cookies/logout, password reset, private credential isolation, CSRF checks, throttling, assignment emails, deadline reminders, concurrent deduplication, completion suppression, and failed-email retry.');
+
+// Owner-configured admin passkey reuses the existing mentor profile without signup.
+const mentorEmail=Object.entries(load('app/access.ts').initial).find(([,role])=>role==='admin')[0];
+env.ADMIN_LOGIN_EMAIL=mentorEmail;env.ADMIN_LOGIN_PASSKEY='qa-only-configured-admin-passkey';
+const mentorProfile=JSON.stringify({name:'Ritvik',email:mentorEmail,role:'Mentor & CEO',dailyHours:8.5});
+sql.prepare("INSERT INTO records(id,kind,data,version,updated) VALUES('hritvik','member',?,1,?)").run(mentorProfile,new Date(now).toISOString());
+const recordsBefore=sql.prepare('SELECT * FROM records ORDER BY id').all();
+assert.equal((await call({action:'login',accessRole:'admin',email:mentorEmail,password:'wrong'})).status,401);
+assert.equal(sql.prepare('SELECT email FROM accounts WHERE email=?').get(mentorEmail),undefined);
+assert.equal((await call({action:'login',accessRole:'member',email:mentorEmail,password:env.ADMIN_LOGIN_PASSKEY})).status,403);
+assert.equal((await call({action:'login',accessRole:'admin',email:profile.email,password:env.ADMIN_LOGIN_PASSKEY})).status,401);
+let mentorLogin=await call({action:'login',accessRole:'admin',email:mentorEmail,password:env.ADMIN_LOGIN_PASSKEY});assert.equal(mentorLogin.status,200);assert.match(mentorLogin.cookie,/HttpOnly/);
+currentHeaders=new Headers({Cookie:mentorLogin.cookie.split(';')[0]});
+assert.equal((await identity.getSessionUser()).email,mentorEmail);assert.equal((await (await workspace.GET()).json()).role,'admin');
+const mentorAccount=sql.prepare('SELECT * FROM accounts WHERE email=?').get(mentorEmail);assert.equal(mentorAccount.member_id,'hritvik');assert.equal(mentorAccount.verified,1);assert.notEqual(mentorAccount.password_hash,env.ADMIN_LOGIN_PASSKEY);
+assert.deepEqual(sql.prepare('SELECT * FROM records ORDER BY id').all(),recordsBefore,'admin sign-in preserves all existing workspace records');
+assert.equal((await call({action:'login',accessRole:'admin',email:mentorEmail,password:env.ADMIN_LOGIN_PASSKEY})).status,200,'repeat login reuses the account');
+env.ADMIN_LOGIN_PASSKEY='qa-only-new-admin-passkey';
+assert.equal((await call({action:'login',accessRole:'admin',email:mentorEmail,password:'qa-only-configured-admin-passkey'})).status,401,'the configured passkey replaces old credentials for this admin');
+assert.equal((await call({action:'login',accessRole:'admin',email:mentorEmail,password:env.ADMIN_LOGIN_PASSKEY})).status,200);
+assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM accounts WHERE member_id=?').get('hritvik').n,1);
+console.log('PASS: dedicated admin email/passkey login, wrong-key and member-role rejection, existing mentor identity and records retained, hashed account credentials, repeat login, and configured passkey rotation.');

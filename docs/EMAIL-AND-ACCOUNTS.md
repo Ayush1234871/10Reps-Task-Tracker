@@ -75,3 +75,7 @@ Alternatively, a standalone Cloudflare deployment can connect a Cron Trigger to 
 - Delivery uses persistent jobs, atomic leases, provider idempotency keys, and bounded exponential retries (eight attempts). Failed jobs remain visible in the admin log. Check provider settings and use a new manual reminder if retries are exhausted.
 
 The scheduler must be configured in addition to the email provider. Completing the code or deploying it alone does not prove external email delivery works.
+
+## Dedicated mentor admin sign-in
+
+For the existing authorized mentor, configure `ADMIN_LOGIN_EMAIL` and `ADMIN_LOGIN_PASSKEY` as private server environment settings. The email must already be an authorized admin email in `app/access.ts` with an existing team profile. Select Admin and enter only the email and admin passkey; no separate signup is needed. The first successful sign-in reuses the existing profile and stores only a salted password hash in the account database. Keep the passkey out of source, GitHub, and browser code. Team member authentication is unchanged.

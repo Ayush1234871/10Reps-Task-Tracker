@@ -64,6 +64,18 @@ export async function POST(req:Request){
    return reply({ok:true,message});
   }
   if(b.action==='login'){
+   const adminEmail=String(env.ADMIN_LOGIN_EMAIL||'').trim().toLowerCase();
+   if(env.ADMIN_LOGIN_PASSKEY&&adminEmail===email){
+    if(b.accessRole!=='admin')return reply({error:'Choose Admin to sign in with this email.'},403);
+    if(password.length>128||!constantEqual(password,env.ADMIN_LOGIN_PASSKEY))return reply({error:'Email or admin passkey is incorrect.'},401);
+    if(initial[email]!=='admin'||(existing&&existing.access_role!=='admin'))return reply({error:'Admin access is unavailable.'},403);
+    const members=(await env.DB!.prepare("SELECT * FROM records WHERE kind='member'").all()).results as any[];
+    const member=members.find(r=>existing?r.id===existing.member_id:JSON.parse(r.data).email?.trim().toLowerCase()===email);
+    if(!member||JSON.parse(member.data).revoked)return reply({error:'Admin access is unavailable. Contact the workspace owner.'},403);
+    if(!existing){const h=await hashPassword(password);await env.DB!.prepare('INSERT OR IGNORE INTO accounts(email,member_id,password_hash,salt,access_role,verified,profile,created) SELECT ?,?,?,?,\'admin\',1,?,? WHERE NOT EXISTS(SELECT 1 FROM removed_emails WHERE email_hash=?)').bind(email,member.id,h.hash,h.salt,member.data,new Date().toISOString(),await emailFingerprint(email)).run();}
+    else await env.DB!.prepare("UPDATE accounts SET verified=1 WHERE email=? AND member_id=? AND access_role='admin'").bind(email,member.id).run();
+    return reply({ok:true},200,{'Set-Cookie':sessionCookie(await issueSession(email,member.id),req)});
+   }
    if(password.length>128)return reply({error:'Email or password is incorrect.'},401);
    const h=await hashPassword(password,existing?.salt||'invalid-account-dummy-salt');
    if(!existing||!constantEqual(h.hash,existing.password_hash))return reply({error:'Email or password is incorrect.'},401);

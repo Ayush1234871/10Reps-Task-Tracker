@@ -11,6 +11,8 @@ declare namespace Cloudflare {
     MAIL_FROM?: string;
     APP_URL?: string;
     ADMIN_REGISTRATION_KEY?: string;
+    ADMIN_LOGIN_EMAIL?: string;
+    ADMIN_LOGIN_PASSKEY?: string;
     AUTH_LOCAL_PREVIEW?: string;
     REMINDER_CRON_KEY?: string;
   }
