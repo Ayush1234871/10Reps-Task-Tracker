@@ -1,4 +1,4 @@
-export type WorkSession={data:{start:string;end?:string|null;period?:string;member?:string;autoClockOut?:boolean;inactiveIntervals?:{start:string;end:string}[]}};
+export type WorkSession={data:{start:string;end?:string|null;period?:string;member?:string;autoClockOut?:boolean;resumePeriod?:string;inactiveIntervals?:{start:string;end:string}[]}};
 export function workdayAt(now=Date.now()){
  return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));
 }
@@ -24,9 +24,10 @@ export function elapsedMilliseconds(sessions:WorkSession[],day:string,now=Date.n
  return sessions.reduce((total,s)=>{const start=Date.parse(s.data.start),end=sessionEndAt(s,now);return total+(Number.isFinite(start)&&Number.isFinite(end)?Math.max(0,Math.min(end,bounds.end)-Math.max(start,bounds.start)):0);},0);
 }
 export function isBreakSession(session?:WorkSession){return session?.data.period==='Break';}
+export function isInactiveSession(session?:WorkSession){return session?.data.period==='Inactive';}
 export function dailyMilliseconds(sessions:WorkSession[],day:string,now=Date.now()){
  const bounds=dayBounds(day);
- return sessions.filter(s=>!isBreakSession(s)).reduce((total,s)=>{const start=Math.max(Date.parse(s.data.start),bounds.start),end=Math.min(sessionEndAt(s,now),bounds.end);if(!Number.isFinite(start)||!Number.isFinite(end))return total;return total+Math.max(0,end-start-inactiveOverlap(s.data.inactiveIntervals||[],start,end));},0);
+ return sessions.filter(s=>!isBreakSession(s)&&!isInactiveSession(s)).reduce((total,s)=>{const start=Math.max(Date.parse(s.data.start),bounds.start),end=Math.min(sessionEndAt(s,now),bounds.end);if(!Number.isFinite(start)||!Number.isFinite(end))return total;return total+Math.max(0,end-start-inactiveOverlap(s.data.inactiveIntervals||[],start,end));},0);
 }
 export function inactiveOverlap(intervals:{start:string;end:string}[],start:number,end:number){
  const ranges=intervals.map(i=>[Math.max(start,Date.parse(i.start)),Math.min(end,Date.parse(i.end))]).filter(([a,b])=>Number.isFinite(a)&&Number.isFinite(b)&&b>a).sort((a,b)=>a[0]-b[0]);
@@ -40,7 +41,7 @@ export function canStartMorningBreak(sessions:WorkSession[],member:string|undefi
  if(!member)return false;
  const today=sessions.filter(s=>s.data.member===member&&sessionOverlapsDay(s,workdayAt(now),now));
  const active=today.find(s=>isSessionActive(s,now)),latest=[...today].sort((a,b)=>Date.parse(b.data.start)-Date.parse(a.data.start))[0];
- return active?!isBreakSession(active)&&active.data.period!=='Evening':!!latest&&latest.data.period!=='Evening'&&today.some(s=>!isBreakSession(s)&&s.data.period!=='Evening');
+ return active?!isBreakSession(active)&&!isInactiveSession(active)&&active.data.period!=='Evening':!!latest&&!isInactiveSession(latest)&&latest.data.period!=='Evening'&&today.some(s=>!isBreakSession(s)&&!isInactiveSession(s)&&s.data.period!=='Evening');
 }
 export function formatDuration(milliseconds:number){
  const seconds=Math.max(0,Math.floor(milliseconds/1000));

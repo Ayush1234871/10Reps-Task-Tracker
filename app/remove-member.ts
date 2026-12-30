@@ -36,7 +36,7 @@ export async function removeMember(id:string,version:number,confirmation:string,
  const paths:string[]=[];
  for(const prefix of ['$','$.previousData']){
   for(const key of ['member','actorMember'])paths.push(`CASE WHEN ${inIds(prefix+'.'+key)} THEN '${prefix}.${key}' ELSE '$.__unused_removed_field__' END`);
-  for(const key of ['actor','closedBy','createdBy','updatedBy','invitedBy','restoredBy','email'])paths.push(`CASE WHEN ${inEmails(prefix+'.'+key)} THEN '${prefix}.${key}' ELSE '$.__unused_removed_field__' END`);
+  for(const key of ['actor','closedBy','createdBy','updatedBy','invitedBy','restoredBy','markedBy','voidedBy','inactiveBy','email'])paths.push(`CASE WHEN ${inEmails(prefix+'.'+key)} THEN '${prefix}.${key}' ELSE '$.__unused_removed_field__' END`);
   paths.push(`CASE WHEN json_extract(data,'${prefix}.userId') IN (SELECT value FROM json_each(scope.userIds)) THEN '${prefix}.userId' ELSE '$.__unused_removed_field__' END`);
   paths.push(`CASE WHEN lower(trim(json_extract(data,'${prefix}.sourceOwner'))) IN (SELECT value FROM json_each(scope.names)) OR ${inIds(prefix+'.member')} THEN '${prefix}.sourceOwner' ELSE '$.__unused_removed_field__' END`);
  }
