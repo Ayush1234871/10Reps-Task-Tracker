@@ -26,7 +26,7 @@ export async function removeMember(id:string,version:number,confirmation:string,
  const cte='WITH scope AS (SELECT ? AS ids,? AS emails,? AS userIds,? AS names) ';
  const inIds=(path:string)=>`json_extract(data,'${path}') IN (SELECT value FROM json_each(scope.ids))`;
  const inEmails=(path:string)=>`lower(trim(json_extract(data,'${path}'))) IN (SELECT value FROM json_each(scope.emails))`;
- const personal=`(kind IN ('session','leave','update') AND ${inIds('$.member')}) OR (kind='file' AND (${inIds('$.actorMember')} OR ${inEmails('$.actor')}))`;
+ const personal=`(kind IN ('session','leave','update','inactivity') AND ${inIds('$.member')}) OR (kind='file' AND (${inIds('$.actorMember')} OR ${inEmails('$.actor')}))`;
  const statements=[db.prepare("INSERT INTO retired_members(member_id) SELECT CASE WHEN EXISTS(SELECT 1 FROM records WHERE id=? AND kind='member' AND version=?) THEN ? ELSE NULL END").bind(id,version,id),...hashes.map(hash=>db.prepare('INSERT OR IGNORE INTO removed_emails(email_hash) VALUES(?)').bind(hash)),...[...ids].filter(v=>v!==id).map(v=>db.prepare('INSERT OR IGNORE INTO retired_members(member_id) VALUES(?)').bind(v))];
  // These queries include records saved after the confirmation dialog opened.
  statements.push(db.prepare(cte+`INSERT OR IGNORE INTO storage_deletions(object_key) SELECT id FROM records,scope WHERE kind='file' AND (json_extract(data,'$.size')>0 OR json_extract(data,'$.url') IS NULL) AND (${inIds('$.actorMember')} OR ${inEmails('$.actor')})`).bind(...scope));

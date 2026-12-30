@@ -105,3 +105,5 @@ wrangler.local.json   Local database setup configuration
 - **Another device cannot open the app:** development binds to loopback by default. Use an HTTPS hosted deployment for a shared workspace.
 
 Vendored tooling retains its original license notices, including `scripts/vite/sites-vite-plugin.LICENSE` and files under `vendor/`.
+
+Attendance managers can record and reverse audited inactivity intervals without rewriting clock records. Work totals deduct the union of inactive time overlapping work, excluding breaks. The mentor can download a real .xlsx monthly report with daily attendance, raw sessions, and inactivity audit sheets. The app also includes themed dropdowns/date pickers and the supplied 10reps.ai logo.

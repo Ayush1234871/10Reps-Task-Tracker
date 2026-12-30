@@ -1,4 +1,4 @@
-export type WorkSession={data:{start:string;end?:string|null;period?:string;member?:string;autoClockOut?:boolean}};
+export type WorkSession={data:{start:string;end?:string|null;period?:string;member?:string;autoClockOut?:boolean;inactiveIntervals?:{start:string;end:string}[]}};
 export function workdayAt(now=Date.now()){
  return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));
 }
@@ -25,8 +25,14 @@ export function elapsedMilliseconds(sessions:WorkSession[],day:string,now=Date.n
 }
 export function isBreakSession(session?:WorkSession){return session?.data.period==='Break';}
 export function dailyMilliseconds(sessions:WorkSession[],day:string,now=Date.now()){
- return elapsedMilliseconds(sessions.filter(s=>!isBreakSession(s)),day,now);
+ const bounds=dayBounds(day);
+ return sessions.filter(s=>!isBreakSession(s)).reduce((total,s)=>{const start=Math.max(Date.parse(s.data.start),bounds.start),end=Math.min(sessionEndAt(s,now),bounds.end);if(!Number.isFinite(start)||!Number.isFinite(end))return total;return total+Math.max(0,end-start-inactiveOverlap(s.data.inactiveIntervals||[],start,end));},0);
 }
+export function inactiveOverlap(intervals:{start:string;end:string}[],start:number,end:number){
+ const ranges=intervals.map(i=>[Math.max(start,Date.parse(i.start)),Math.min(end,Date.parse(i.end))]).filter(([a,b])=>Number.isFinite(a)&&Number.isFinite(b)&&b>a).sort((a,b)=>a[0]-b[0]);
+ let total=0,last=start;for(const [a,b] of ranges){total+=Math.max(0,b-Math.max(a,last));last=Math.max(last,b);}return total;
+}
+export function withInactivity<T extends WorkSession>(sessions:T[],records:{data:any}[]):T[]{return sessions.map(s=>({...s,data:{...s.data,inactiveIntervals:records.filter(r=>!r.data.voidedAt&&r.data.member===s.data.member).map(r=>({start:r.data.start,end:r.data.end}))}}));}
 export function dailyBreakMilliseconds(sessions:WorkSession[],day:string,now=Date.now()){
  return elapsedMilliseconds(sessions.filter(isBreakSession),day,now);
 }

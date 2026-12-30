@@ -1,4 +1,5 @@
 'use client';
+import {ThemedSelect} from './themed-controls';
 import {useEffect,useState,useRef} from 'react';
 import {ChevronLeft,ChevronRight,Plus,CalendarDays,Clock3,Paperclip,Users} from 'lucide-react';
 import {calendarWeek,calendarMonth,shiftCalendarDay,shiftCalendarMonth,filterCalendar,tasksOnDay,timeOffOnDay,CalendarRow} from './calendar-data';
@@ -25,7 +26,7 @@ export default function TeamCalendar({members,tasks,leaves,files,selected,onSele
  return <div className="planner">
   <section className="planner-toolbar">
    <div className="planner-period"><div className="planner-arrows"><button className="icon" aria-label="Previous calendar period" onClick={()=>move(-1)}><ChevronLeft size={19}/></button><button className="icon" aria-label="Next calendar period" onClick={()=>move(1)}><ChevronRight size={19}/></button></div><h2>{title}</h2><button className="secondary planner-today" onClick={()=>select(today)}>Today</button></div>
-   <div className="planner-controls"><label className="planner-person"><Users size={16}/><select aria-label="Filter calendar by person" value={person} onChange={e=>setPerson(e.target.value)}><option value="all">All teammates</option>{members.map(m=><option key={m.id} value={m.id}>{m.data.name}</option>)}</select></label><div className="segmented" role="group" aria-label="Calendar display"><button aria-pressed={view==='month'} className={view==='month'?'selected':''} onClick={()=>setView('month')}>Month</button><button aria-pressed={view==='week'} className={view==='week'?'selected':''} onClick={()=>setView('week')}>Week</button></div><button className="secondary" onClick={addLeave}><Plus size={16}/> Time off</button></div>
+   <div className="planner-controls"><label className="planner-person"><Users size={16}/><ThemedSelect aria-label="Filter calendar by person" value={person} onChange={e=>setPerson(e.target.value)}><option value="all">All teammates</option>{members.map(m=><option key={m.id} value={m.id}>{m.data.name}</option>)}</ThemedSelect></label><div className="segmented" role="group" aria-label="Calendar display"><button aria-pressed={view==='month'} className={view==='month'?'selected':''} onClick={()=>setView('month')}>Month</button><button aria-pressed={view==='week'} className={view==='week'?'selected':''} onClick={()=>setView('week')}>Week</button></div><button className="secondary" onClick={addLeave}><Plus size={16}/> Time off</button></div>
   </section>
   <div className="planner-summary">{[[CalendarDays,scheduled.length,'Dated tasks'],[Clock3,deadlines.length,'Deadlines'],[Users,timeOff.length,'Time off']].map(([Icon,count,text]:any)=><div key={text}><Icon size={17}/><strong>{count}</strong><span>{text}</span></div>)}</div>
   <div className="planner-layout">
